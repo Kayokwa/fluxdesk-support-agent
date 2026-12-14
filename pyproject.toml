@@ -1,0 +1,17 @@
+[project]
+name = "fluxdesk-support-agent"
+version = "0.1.0"
+description = "A customer support agent built with LangChain, LangGraph and LangSmith"
+readme = "README.md"
+authors = [
+    { name = "Kayokwa" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+fluxdesk-support-agent = "fluxdesk_support_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.11.15,<0.12.0"]
+build-backend = "uv_build"
