@@ -1,0 +1,58 @@
+# Onboarding
+
+A customer support agent for Fluxdesk, a fictional reporting and API platform, built with LangChain, LangGraph and LangSmith. It is the code for the Distilled Stack YouTube series; each episode adds one layer.
+
+## Course book
+
+The course book explains every step: what we build, the concepts behind it and why each choice was made. Read the chapter for an episode before working on its code.
+
+https://claude.ai/artifact/NwZBCfU6dUVdU143mCiRno (private to the maintainer for now)
+
+## Run it locally
+
+Requirements: [uv](https://docs.astral.sh/uv/), Docker, and a Claude API key.
+
+```bash
+git clone https://github.com/Kayokwa/fluxdesk-support-agent
+cd fluxdesk-support-agent
+cp .env.example .env          # fill in the keys, see below
+uv sync                       # installs Python 3.12 and the locked dependencies
+docker compose up -d --wait   # Postgres + pgvector, and Mailpit
+uv run fluxdesk-support-agent
+```
+
+Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the stack and keeps the database; `docker compose down -v` also deletes it.
+
+## Environment variables
+
+All live in `.env`, which git ignores. `.env.example` lists them with empty values.
+
+| Variable | Needed | What it is |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | yes | Claude API key from platform.claude.com |
+| `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
+| `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token |
+| `LANGSMITH_PROJECT` | from Ep 3 | groups this agent's traces; default `fluxdesk` |
+| `LANGSMITH_ENDPOINT` | sometimes | only if you log in at eu. or aws.smith.langchain.com; see `.env.example` |
+
+## Folder structure
+
+```
+data/fluxdesk-docs/      the 8 help pages the agent answers from
+data/tickets/test-set.jsonl  50 labelled test tickets (input + expected)
+src/fluxdesk_support_agent/  the agent package
+docker-compose.yml       local Postgres + pgvector and Mailpit
+docs/                    this file and decisions.md
+```
+
+## Key data
+
+**Test tickets.** One JSON object per line: `input` (channel, from, subject, body) and `expected` (category, urgency, must_escalate, action, source_doc). `must_escalate` is true when the category is billing, the urgency is high or critical, or the ticket is a prompt-injection attempt. If you change a label, keep that rule.
+
+**Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
+
+## Common workflows
+
+- **Check the API keys:** `uv run -q --with anthropic --env-file .env python -c "import anthropic; print(anthropic.Anthropic().models.retrieve('claude-haiku-5-5').id)"`
+- **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
+- **Reset the database:** `docker compose down -v && docker compose up -d --wait`

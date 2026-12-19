@@ -1,0 +1,35 @@
+# Decisions
+
+Newest last. Each entry: what was decided, and why.
+
+## 2026-12-14 · Python 3.12 with uv, src layout
+
+`uv init --package --python 3.12`. `.python-version`, `pyproject.toml` and `uv.lock` are all committed, so every clone gets the same interpreter and the same exact dependency versions. The `src/` layout stops Python importing the working copy instead of the installed package, which matters once the agent runs in Docker.
+
+## 2026-12-14 · A fictional company as the knowledge base
+
+Fluxdesk and its 8 help pages are invented. We control every fact, so test questions have one right answer and invented answers are detectable; real companies' docs change and can't be redistributed. Pages are written for retrieval: one topic per heading, numbers stated plainly.
+
+## 2026-12-18 · Test set before agent code
+
+50 labelled tickets in JSONL with `input` and `expected`, the shape LangSmith datasets use. Slices (doc questions, bugs, billing, features, outages, injection) expose weak spots an overall score hides. `must_escalate` follows a mechanical rule (billing, high or critical urgency, or injection) and escalation recall is a 100% hard gate, because missing a refund costs far more than over-escalating.
+
+## 2026-12-18 · Two Claude models by job
+
+Claude Haiku 5.5 classifies; Claude Sonnet 5.5 drafts replies. Classification is short and narrow, drafting needs more skill, and matching model to job is the biggest cost lever (estimated well under a dollar per 50-ticket run). The key lives in `.env`; only `.env.example` is committed, and GitHub push protection is on as a second net.
+
+## 2026-12-18 · LangSmith for tracing and evals, off by default
+
+Tracing is controlled by environment variables, so no agent code changes. `.env.example` ships with `LANGSMITH_TRACING=false` so nobody is blocked before Ep 3. LangSmith has separate US, EU and AWS-hosted API endpoints; a key only works against its own region, and the wrong one returns 403 exactly like an invalid key.
+
+## 2026-12-18 · One Postgres with pgvector; Mailpit for email
+
+`pgvector/pgvector:1.0.0-pg18` holds both the docs' embeddings and LangGraph's checkpoints: one database to run and secure. Mailpit catches outgoing email locally so replies can be sent with zero setup and no risk of mailing a real person. Image tags are pinned, ports bind to `127.0.0.1` only, and the data volume mounts at `/var/lib/postgresql` because Postgres 18 images keep data in a versioned subfolder.
+
+## 2026-12-18 · Bug tickets go to a separate public repo
+
+The agent files bugs as GitHub Issues in `Kayokwa/fluxdesk-issues`, so demo issues never clutter this repo. Both repos are public with secret scanning and push protection on.
+
+## 2026-12-18 · OpenAI embeddings
+
+Anthropic offers no embeddings model. `text-embedding-3-small` from OpenAI is cheap (fractions of a cent for all 8 pages), widely known, and the OpenAI key is needed anyway for the provider-swap Short, so viewers need two keys rather than three. Voyage AI was the alternative.
