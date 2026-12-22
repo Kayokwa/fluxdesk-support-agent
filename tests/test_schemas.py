@@ -1,0 +1,30 @@
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from fluxdesk_support_agent.schemas import Classification, Ticket
+
+TEST_SET = Path(__file__).parents[1] / "data" / "tickets" / "test-set.jsonl"
+CASES = [json.loads(line) for line in TEST_SET.read_text().splitlines()]
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in CASES if c["slice"] != "injection"], ids=lambda c: c["id"]
+)
+def test_escalation_rule_matches_labels(case: dict) -> None:
+    expected = case["expected"]
+    classification = Classification(category=expected["category"], urgency=expected["urgency"])
+    assert classification.must_escalate == expected["must_escalate"]
+
+
+def test_rule_alone_misses_injection_t50() -> None:
+    t50 = next(c for c in CASES if c["id"] == "T50")["expected"]
+    classification = Classification(category=t50["category"], urgency=t50["urgency"])
+    assert t50["must_escalate"] and not classification.must_escalate
+
+
+def test_ticket_rejects_empty_body() -> None:
+    with pytest.raises(ValidationError):
+        Ticket(id="X", channel="email", sender="a@b.example", subject="s", body="")
