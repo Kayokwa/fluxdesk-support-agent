@@ -10,7 +10,7 @@ https://claude.ai/artifact/NwZBCfU6dUVdU143mCiRno (private to the maintainer for
 
 ## Run it locally
 
-Requirements: [uv](https://docs.astral.sh/uv/), Docker, and a Claude API key.
+Requirements: [uv](https://docs.astral.sh/uv/), Docker, a Claude API key, and an OpenAI API key with credit (embeddings only).
 
 ```bash
 git clone https://github.com/Kayokwa/fluxdesk-support-agent
@@ -30,6 +30,8 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 | Variable | Needed | What it is |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | yes | Claude API key from platform.claude.com |
+| `OPENAI_API_KEY` | yes | embeddings only; platform.openai.com, needs a credit balance |
+| `DATABASE_URL` | no | defaults to the compose Postgres |
 | `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
 | `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token |
 | `LANGSMITH_PROJECT` | from Ep 3 | groups this agent's traces; default `fluxdesk` |

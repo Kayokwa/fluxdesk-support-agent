@@ -41,3 +41,7 @@ Sonnet 5.5 runs with the server-side fallback beta (`fallbacks="default"`), so a
 ## 2026-12-22 · Native structured output for classification
 
 The classifier uses `with_structured_output(..., method="json_schema")`, which maps to the API's constrained decoding rather than a forced tool call. It used about 40% fewer input tokens than `function_calling` and can't return an invalid category. The category and urgency rubric lives in the Pydantic field descriptions, so the schema is the one place it is defined.
+
+## 2026-12-22 · PGVectorStore with a table per collection
+
+`langchain-postgres`'s `PGVectorStore` (the v2 API) with `page` and `heading` as real columns rather than JSON, so they can be filtered and indexed later. `python -m fluxdesk_support_agent.knowledge` rebuilds the table from scratch: re-ingesting is idempotent.
