@@ -33,3 +33,7 @@ The agent files bugs as GitHub Issues in `Kayokwa/fluxdesk-issues`, so demo issu
 ## 2026-12-18 · OpenAI embeddings
 
 Anthropic offers no embeddings model. `text-embedding-3-small` from OpenAI is cheap (fractions of a cent for all 8 pages), widely known, and the OpenAI key is needed anyway for the provider-swap Short, so viewers need two keys rather than three. Voyage AI was the alternative.
+
+## 2026-12-22 · Refusal fallback on the drafter
+
+Sonnet 5.5 runs with the server-side fallback beta (`fallbacks="default"`), so a safety refusal is retried on a fallback model the API chooses instead of leaving a ticket with no draft.
