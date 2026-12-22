@@ -2,13 +2,12 @@ import re
 import sys
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import PIIMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
 from fluxdesk_support_agent.classify import TEST_SET, classify, ticket_from_case
 from fluxdesk_support_agent.knowledge import load_docs, search_docs
-from fluxdesk_support_agent.models import drafter_model
+from fluxdesk_support_agent.models import drafter_model, redact, redaction_middleware
 from fluxdesk_support_agent.schemas import Ticket
 
 SYSTEM_PROMPT = """\
@@ -32,18 +31,14 @@ def build_agent(model: BaseChatModel | None = None):
         model or drafter_model(),
         tools=[search_docs],
         system_prompt=SYSTEM_PROMPT,
-        middleware=[
-            PIIMiddleware("email", strategy="redact"),
-            PIIMiddleware("credit_card", strategy="mask"),
-        ],
+        middleware=redaction_middleware(),
     )
 
 
 def draft_reply(ticket: Ticket, agent=None) -> str:
-    message = HumanMessage(
-        f"<ticket>\n<from>{ticket.sender}</from>\n<subject>{ticket.subject}</subject>\n"
-        f"<body>\n{ticket.body}\n</body>\n</ticket>"
-    )
+    # Redacted before invoke so raw data never enters the graph state or its traces;
+    # the middleware stays as a second layer for messages added later.
+    message = HumanMessage(redact(ticket.as_prompt()))
     result = (agent or build_agent()).invoke({"messages": [message]})
     return result["messages"][-1].text
 

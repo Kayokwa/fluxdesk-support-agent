@@ -1,3 +1,4 @@
+from html import escape
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +16,13 @@ class Ticket(BaseModel):
     sender: str
     subject: str
     body: str = Field(min_length=1)
+
+    def as_prompt(self) -> str:
+        # Escaped so a body containing "</ticket>" can't close the delimiter early.
+        return (
+            f"<ticket>\n<from>{escape(self.sender, quote=False)}</from>\n<subject>{escape(self.subject, quote=False)}</subject>\n"
+            f"<body>\n{escape(self.body, quote=False)}\n</body>\n</ticket>"
+        )
 
 
 class Classification(BaseModel):

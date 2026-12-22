@@ -46,9 +46,17 @@ The classifier uses `with_structured_output(..., method="json_schema")`, which m
 
 `langchain-postgres`'s `PGVectorStore` (the v2 API) with `page` and `heading` as real columns rather than JSON, so they can be filtered and indexed later. `python -m fluxdesk_support_agent.knowledge` rebuilds the table from scratch: re-ingesting is idempotent.
 
-## 2026-12-22 · Redact personal data before the model sees it
+## 2026-12-22 · Redact personal data before any model sees it
 
-`PIIMiddleware` redacts email addresses and masks card numbers in the ticket before it reaches the drafting model. Drafting needs neither, and it keeps them out of LangSmith traces. A test asserts the model never receives them.
+The rules live in one place, `redaction_middleware()` in `models.py`: email addresses and card numbers. `redact()` applies them to the ticket text before either model is called, so raw data never enters the agent's graph state or a LangSmith trace. The drafting agent also keeps them as `PIIMiddleware`, a second layer for messages added later. Neither job needs the data. Tests assert that neither the classifier's messages nor the agent's input contain it.
+
+LangChain's built-in card detector only matches 16-digit cards in 4-4-4-4 groups, so 15-digit Amex and 14-digit Diners numbers slipped through. `detect_card_numbers` takes each run of digit groups, split by any whitespace or dash, and tries windows of whole groups from 13 to 19 digits, longest first. Each window must pass the Luhn checksum. A card followed by an expiry or CVC (`4242 … 4242 08/29`) is therefore still found, while invoice and order numbers are left alone.
+
+Trade-off, measured: hiding the sender's address lowered category accuracy from 94% to 88%. The cost was three borderline questions, T16 to T18. Escalation recall is unchanged at 13 of 14. Privacy wins; accuracy gets tuned in Ep 3.
+
+## 2026-12-22 · Ticket fields are escaped inside the prompt
+
+`Ticket.as_prompt()` wraps the ticket in `<ticket>` tags and escapes `<`, `>` and `&` in every field, so a body containing `</ticket>` can't end the customer content early and pose as instructions. Quotes are left alone: escaping apostrophes to `&#x27;` measurably hurt classification. Both prompts use this one formatter.
 
 ## 2026-12-22 · Citations are checked against the docs
 
