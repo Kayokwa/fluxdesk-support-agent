@@ -90,3 +90,11 @@ def test_raw_personal_data_never_enters_the_agent_graph() -> None:
 @pytest.mark.parametrize("text", ["Invoice INV-2026-004213", "+1 555 0142", "order 1234567890123"])
 def test_other_numbers_are_left_alone(text: str) -> None:
     assert detect_card_numbers(text) == []
+
+
+def test_long_digit_runs_are_scanned_in_linear_time() -> None:
+    import time
+
+    started = time.perf_counter()
+    detect_card_numbers("1 " * 20_000)
+    assert time.perf_counter() - started < 1

@@ -46,9 +46,14 @@ def detect_card_numbers(text: str) -> list[PIIMatch]:
         groups = [(run.start() + g.start(), run.start() + g.end()) for g in DIGIT_GROUP.finditer(run.group())]
         i = 0
         while i < len(groups):
-            for j in range(len(groups) - 1, i - 1, -1):
-                digits = "".join(text[a:b] for a, b in groups[i : j + 1])
-                if 13 <= len(digits) <= 19 and _passes_luhn(digits):
+            windows, digits = [], ""
+            for j in range(i, len(groups)):
+                digits += text[groups[j][0] : groups[j][1]]
+                if len(digits) > 19:
+                    break
+                windows.append((j, digits))
+            for j, candidate in reversed(windows):
+                if len(candidate) >= 13 and _passes_luhn(candidate):
                     start, end = groups[i][0], groups[j][1]
                     matches.append(PIIMatch(type="credit_card", value=text[start:end], start=start, end=end))
                     i = j
