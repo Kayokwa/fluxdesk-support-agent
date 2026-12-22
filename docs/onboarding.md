@@ -18,8 +18,11 @@ cd fluxdesk-support-agent
 cp .env.example .env          # fill in the keys, see below
 uv sync                       # installs Python 3.12 and the locked dependencies
 docker compose up -d --wait   # Postgres + pgvector, and Mailpit
-uv run fluxdesk-support-agent
+uv run --env-file .env python -m fluxdesk_support_agent.knowledge   # embed the docs into pgvector
+uv run --env-file .env fluxdesk-support-agent T01 T02              # classify and draft replies
 ```
+
+`--env-file .env` is how the keys reach the code; there is no dotenv loader.
 
 Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the stack and keeps the database; `docker compose down -v` also deletes it.
 
@@ -42,7 +45,14 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 ```
 data/fluxdesk-docs/      the 8 help pages the agent answers from
 data/tickets/test-set.jsonl  50 labelled test tickets (input + expected)
-src/fluxdesk_support_agent/  the agent package
+src/fluxdesk_support_agent/
+  schemas.py             Ticket and Classification; the escalation rule
+  channels/email.py      raw email → Ticket
+  models.py              which Claude model does which job
+  classify.py            category + urgency; `python -m` scores all 50 tickets
+  knowledge.py           split docs on headings → embed → pgvector; search_docs tool
+  agent.py               the drafting agent: search, cite, redact personal data
+tests/                   pytest; no API calls
 docker-compose.yml       local Postgres + pgvector and Mailpit
 docs/                    this file and decisions.md
 ```
@@ -57,4 +67,6 @@ docs/                    this file and decisions.md
 
 - **Check the API keys:** `uv run -q --with anthropic --env-file .env python -c "import anthropic; print(anthropic.Anthropic().models.retrieve('claude-haiku-5-5').id)"`
 - **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
+- **Run the tests:** `uv run pytest -q`
+- **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`

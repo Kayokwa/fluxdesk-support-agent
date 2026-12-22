@@ -45,3 +45,11 @@ The classifier uses `with_structured_output(..., method="json_schema")`, which m
 ## 2026-12-22 · PGVectorStore with a table per collection
 
 `langchain-postgres`'s `PGVectorStore` (the v2 API) with `page` and `heading` as real columns rather than JSON, so they can be filtered and indexed later. `python -m fluxdesk_support_agent.knowledge` rebuilds the table from scratch: re-ingesting is idempotent.
+
+## 2026-12-22 · Redact personal data before the model sees it
+
+`PIIMiddleware` redacts email addresses and masks card numbers in the ticket before it reaches the drafting model. Drafting needs neither, and it keeps them out of LangSmith traces. A test asserts the model never receives them.
+
+## 2026-12-22 · Citations are checked against the docs
+
+The agent cites `[page#heading]` after each claim, and `unknown_citations` flags any citation that matches no real section, catching invented sources before a human reviews the draft.
