@@ -37,3 +37,7 @@ Anthropic offers no embeddings model. `text-embedding-3-small` from OpenAI is ch
 ## 2026-12-22 · Refusal fallback on the drafter
 
 Sonnet 5.5 runs with the server-side fallback beta (`fallbacks="default"`), so a safety refusal is retried on a fallback model the API chooses instead of leaving a ticket with no draft.
+
+## 2026-12-22 · Native structured output for classification
+
+The classifier uses `with_structured_output(..., method="json_schema")`, which maps to the API's constrained decoding rather than a forced tool call. It used about 40% fewer input tokens than `function_calling` and can't return an invalid category. The category and urgency rubric lives in the Pydantic field descriptions, so the schema is the one place it is defined.
