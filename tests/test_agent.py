@@ -111,7 +111,7 @@ def run_agent(*drafts: str) -> list:
 
 
 def retry_notes(messages: list) -> int:
-    return sum(isinstance(m, HumanMessage) and m.text.startswith(RETRY_NOTE) for m in messages)
+    return sum(isinstance(m, HumanMessage) and m.text == RETRY_NOTE for m in messages)
 
 
 def test_a_made_up_citation_sends_the_draft_back_once() -> None:

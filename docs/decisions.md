@@ -62,7 +62,7 @@ Trade-off, measured: hiding the sender's address lowered category accuracy from 
 
 The agent cites `[page#heading]` after each claim, and `unknown_citations` flags any citation that matches no real section, catching invented sources before a human reviews the draft.
 
-The check also runs inside the agent as custom middleware, `citation_check`, an `after_model` hook. When a final draft cites an unknown section, it sends the draft back to the model once with the bad citations listed. A second bad draft goes through, and `main()` flags it for the reviewer. One retry is enough for an honest mistake. Looping until it's clean would make cost and latency unbounded.
+The check also runs inside the agent as custom middleware, `citation_check`, an `after_model` hook. When a final draft cites an unknown section, it sends the draft back to the model once with a fixed note. The note doesn't quote the bad citations: they are model output a ticket can steer, and repeating them as a user message would give that text more authority. A second bad draft goes through, and `main()` flags it for the reviewer. One retry is enough for an honest mistake. Looping until it's clean would make cost and latency unbounded.
 
 ## 2026-12-22 · Replies are streamed
 

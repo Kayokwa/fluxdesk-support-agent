@@ -27,7 +27,8 @@ Write plain text for an email client, with no markdown such as ** or #: a short 
 the answer in a few short paragraphs or numbered steps, and sign off as "The Fluxdesk team"."""
 
 CITATION = re.compile(r"\[([a-z0-9-]+)#([^\]]+)\]")
-RETRY_NOTE = "These citations match no doc section:"
+# Fixed text: echoing the bad citations would hand model output, which a ticket can steer, back as a user message.
+RETRY_NOTE = "Some citations in your reply match no doc section. Rewrite the reply, citing only sections search_docs returned."
 
 
 def build_agent(model: BaseChatModel | None = None):
@@ -63,12 +64,11 @@ def unknown_citations(reply: str) -> list[str]:
 def citation_check(state: AgentState, runtime: Runtime) -> dict | None:
     # One retry only: a second bad draft goes through, and main() flags it for the human reviewer.
     reply = state["messages"][-1]
-    if reply.tool_calls or not (bad := unknown_citations(reply.text)):
+    if reply.tool_calls or not unknown_citations(reply.text):
         return None
-    if any(isinstance(m, HumanMessage) and m.text.startswith(RETRY_NOTE) for m in state["messages"]):
+    if any(isinstance(m, HumanMessage) and m.text == RETRY_NOTE for m in state["messages"]):
         return None
-    note = f"{RETRY_NOTE} {', '.join(bad)}. Rewrite the reply, citing only sections search_docs returned."
-    return {"messages": [HumanMessage(note)], "jump_to": "model"}
+    return {"messages": [HumanMessage(RETRY_NOTE)], "jump_to": "model"}
 
 
 def main() -> None:
