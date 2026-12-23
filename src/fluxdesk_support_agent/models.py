@@ -5,7 +5,7 @@ from langchain.agents.middleware.pii import PIIMatch
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 
-# Swapping provider is a one-line change: "openai:gpt-…", "google_genai:gemini-…".
+# To swap provider, change the string ("openai:gpt-…", "google_genai:gemini-…") and the Claude-only settings below.
 CLASSIFIER_MODEL = "anthropic:claude-haiku-5-5"
 DRAFTER_MODEL = "anthropic:claude-sonnet-5-5"
 
