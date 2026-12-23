@@ -1,5 +1,5 @@
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import pytest
 
@@ -139,3 +139,19 @@ def test_draft_reply_streams_the_reply_as_it_is_written() -> None:
     reply = draft_reply(ticket, build_agent(model), on_token=tokens.append)
     assert len(tokens) > 1
     assert "".join(tokens) == reply == f"Retry with backoff {REAL}."
+
+
+def test_a_fallback_turn_is_sent_back_in_the_form_the_api_accepts() -> None:
+    hop = {"type": "fallback", "from_": {"model": "claude-sonnet-5-5"}, "to": {"model": "claude-opus-4-8"}}
+    call = {"type": "tool_use", "id": "t1", "name": "search_docs", "input": {"query": "504"}}
+    history = [
+        HumanMessage("<ticket>Why do I get 504s?</ticket>"),
+        AIMessage([hop, call], tool_calls=[{"id": "t1", "name": "search_docs", "args": {"query": "504"}}]),
+        ToolMessage("How to fix 504s", tool_call_id="t1"),
+    ]
+    model = RecordingModel(messages=iter([AIMessage(f"Retry with backoff {REAL}.")]))
+    build_agent(model).invoke({"messages": history})
+    sent = next(m for m in model.seen if isinstance(m, AIMessage))
+    assert sent.content == [
+        {"type": "fallback", "from": {"model": "claude-sonnet-5-5"}, "to": {"model": "claude-opus-4-8"}}, call,
+    ]

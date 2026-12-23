@@ -3,9 +3,9 @@ import sys
 from collections.abc import Callable
 
 from langchain.agents import AgentState, create_agent
-from langchain.agents.middleware import after_model
+from langchain.agents.middleware import ModelRequest, ModelResponse, after_model, wrap_model_call
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessageChunk, AnyMessage, HumanMessage
 from langgraph.runtime import Runtime
 
 from fluxdesk_support_agent.classify import TEST_SET, classify, ticket_from_case
@@ -36,7 +36,7 @@ def build_agent(model: BaseChatModel | None = None):
         model or drafter_model(),
         tools=[search_docs],
         system_prompt=SYSTEM_PROMPT,
-        middleware=[*redaction_middleware(), citation_check],
+        middleware=[*redaction_middleware(), citation_check, repair_fallback_blocks],
     )
 
 
@@ -69,6 +69,26 @@ def citation_check(state: AgentState, runtime: Runtime) -> dict | None:
     if any(isinstance(m, HumanMessage) and m.text == RETRY_NOTE for m in state["messages"]):
         return None
     return {"messages": [HumanMessage(RETRY_NOTE)], "jump_to": "model"}
+
+
+@wrap_model_call
+def repair_fallback_blocks(request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
+    # langchain-anthropic 1.9.3 stores a fallback block's "from" as "from_", and the API rejects it on the next call.
+    # shortcut: streaming drops the block instead, so a refusal partway through a streamed turn can still fail; remove
+    # this once langchain-anthropic handles both.
+    return handler(request.override(messages=[_with_valid_fallbacks(m) for m in request.messages]))
+
+
+def _with_valid_fallbacks(message: AnyMessage) -> AnyMessage:
+    if not isinstance(message.content, list):
+        return message
+    content = [
+        {("from" if key == "from_" else key): value for key, value in block.items()}
+        if isinstance(block, dict) and block.get("type") == "fallback"
+        else block
+        for block in message.content
+    ]
+    return message.model_copy(update={"content": content})
 
 
 def main() -> None:
