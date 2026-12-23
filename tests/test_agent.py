@@ -1,9 +1,9 @@
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 import pytest
 
-from fluxdesk_support_agent.agent import build_agent, unknown_citations
+from fluxdesk_support_agent.agent import RETRY_NOTE, build_agent, unknown_citations
 from fluxdesk_support_agent.classify import to_messages
 from fluxdesk_support_agent.models import detect_card_numbers
 from fluxdesk_support_agent.schemas import Ticket
@@ -70,9 +70,9 @@ class SpyAgent:
     def __init__(self) -> None:
         self.inputs: list = []
 
-    def invoke(self, state: dict) -> dict:
+    def stream(self, state: dict, stream_mode: list[str]):
         self.inputs.append(state)
-        return {"messages": [AIMessage("ok")]}
+        yield "values", {"messages": [AIMessage("ok")]}
 
 
 def test_raw_personal_data_never_enters_the_agent_graph() -> None:
@@ -98,3 +98,44 @@ def test_long_digit_runs_are_scanned_in_linear_time() -> None:
     started = time.perf_counter()
     detect_card_numbers("1 " * 20_000)
     assert time.perf_counter() - started < 1
+
+
+REAL = "[api-reference-and-errors#API reference & errors > 502, 503 and 504 errors > How to fix 504s]"
+MADE_UP = "[api-reference-and-errors#Timeouts]"
+
+
+def run_agent(*drafts: str) -> list:
+    model = RecordingModel(messages=iter([AIMessage(d) for d in drafts]))
+    ticket = HumanMessage("<ticket>Why do I get 504s?</ticket>")
+    return build_agent(model).invoke({"messages": [ticket]})["messages"]
+
+
+def retry_notes(messages: list) -> int:
+    return sum(isinstance(m, HumanMessage) and m.text.startswith(RETRY_NOTE) for m in messages)
+
+
+def test_a_made_up_citation_sends_the_draft_back_once() -> None:
+    messages = run_agent(f"Retry later {MADE_UP}.", f"Retry with backoff {REAL}.")
+    assert retry_notes(messages) == 1
+    assert messages[-1].text == f"Retry with backoff {REAL}."
+
+
+def test_a_second_bad_draft_goes_through_instead_of_looping() -> None:
+    messages = run_agent(f"Retry later {MADE_UP}.", f"Still {MADE_UP}.")
+    assert retry_notes(messages) == 1
+    assert unknown_citations(messages[-1].text) == ["api-reference-and-errors#Timeouts"]
+
+
+def test_a_clean_draft_is_not_sent_back() -> None:
+    assert retry_notes(run_agent(f"Retry with backoff {REAL}.")) == 0
+
+
+def test_draft_reply_streams_the_reply_as_it_is_written() -> None:
+    from fluxdesk_support_agent.agent import draft_reply
+
+    tokens: list[str] = []
+    model = RecordingModel(messages=iter([AIMessage(f"Retry with backoff {REAL}.")]))
+    ticket = Ticket(id="T", channel="email", sender="a@b.example", subject="504s", body="Why do I get 504s?")
+    reply = draft_reply(ticket, build_agent(model), on_token=tokens.append)
+    assert len(tokens) > 1
+    assert "".join(tokens) == reply == f"Retry with backoff {REAL}."

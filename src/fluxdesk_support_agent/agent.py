@@ -1,9 +1,12 @@
 import re
 import sys
+from collections.abc import Callable
 
-from langchain.agents import create_agent
+from langchain.agents import AgentState, create_agent
+from langchain.agents.middleware import after_model
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage
+from langgraph.runtime import Runtime
 
 from fluxdesk_support_agent.classify import TEST_SET, classify, ticket_from_case
 from fluxdesk_support_agent.knowledge import load_docs, search_docs
@@ -24,6 +27,7 @@ Write plain text for an email client, with no markdown such as ** or #: a short 
 the answer in a few short paragraphs or numbered steps, and sign off as "The Fluxdesk team"."""
 
 CITATION = re.compile(r"\[([a-z0-9-]+)#([^\]]+)\]")
+RETRY_NOTE = "These citations match no doc section:"
 
 
 def build_agent(model: BaseChatModel | None = None):
@@ -31,21 +35,40 @@ def build_agent(model: BaseChatModel | None = None):
         model or drafter_model(),
         tools=[search_docs],
         system_prompt=SYSTEM_PROMPT,
-        middleware=redaction_middleware(),
+        middleware=[*redaction_middleware(), citation_check],
     )
 
 
-def draft_reply(ticket: Ticket, agent=None) -> str:
-    # Redacted before invoke so raw data never enters the graph state or its traces;
+def draft_reply(ticket: Ticket, agent=None, on_token: Callable[[str], None] | None = None) -> str:
+    # Redacted before the agent runs so raw data never enters the graph state or its traces;
     # the middleware stays as a second layer for messages added later.
     message = HumanMessage(redact(ticket.as_prompt()))
-    result = (agent or build_agent()).invoke({"messages": [message]})
-    return result["messages"][-1].text
+    final = None
+    for mode, data in (agent or build_agent()).stream({"messages": [message]}, stream_mode=["messages", "values"]):
+        if mode == "values":
+            final = data
+        elif on_token and data[1].get("langgraph_node") == "model" and isinstance(data[0], AIMessageChunk):
+            on_token(data[0].text)
+    if final is None:
+        raise RuntimeError(f"agent produced no reply for ticket {ticket.id}")
+    return final["messages"][-1].text
 
 
 def unknown_citations(reply: str) -> list[str]:
     known = {(c.metadata["page"], c.metadata["heading"]) for c in load_docs()}
     return [f"{page}#{heading}" for page, heading in CITATION.findall(reply) if (page, heading) not in known]
+
+
+@after_model(can_jump_to=["model"])
+def citation_check(state: AgentState, runtime: Runtime) -> dict | None:
+    # One retry only: a second bad draft goes through, and main() flags it for the human reviewer.
+    reply = state["messages"][-1]
+    if reply.tool_calls or not (bad := unknown_citations(reply.text)):
+        return None
+    if any(isinstance(m, HumanMessage) and m.text.startswith(RETRY_NOTE) for m in state["messages"]):
+        return None
+    note = f"{RETRY_NOTE} {', '.join(bad)}. Rewrite the reply, citing only sections search_docs returned."
+    return {"messages": [HumanMessage(note)], "jump_to": "model"}
 
 
 def main() -> None:
@@ -60,8 +83,8 @@ def main() -> None:
         print(f"=== {ticket.id}: {ticket.subject}")
         print(f"classified {classification.category}/{classification.urgency}, "
               f"escalate={classification.must_escalate}\n")
-        reply = draft_reply(ticket, agent)
-        print(reply)
+        reply = draft_reply(ticket, agent, on_token=lambda text: print(text, end="", flush=True))
+        print()
         if not CITATION.search(reply):
             print("\n!! no citations")
         if bad := unknown_citations(reply):

@@ -61,3 +61,9 @@ Trade-off, measured: hiding the sender's address lowered category accuracy from 
 ## 2026-12-22 · Citations are checked against the docs
 
 The agent cites `[page#heading]` after each claim, and `unknown_citations` flags any citation that matches no real section, catching invented sources before a human reviews the draft.
+
+The check also runs inside the agent as custom middleware, `citation_check`, an `after_model` hook. When a final draft cites an unknown section, it sends the draft back to the model once with the bad citations listed. A second bad draft goes through, and `main()` flags it for the reviewer. One retry is enough for an honest mistake. Looping until it's clean would make cost and latency unbounded.
+
+## 2026-12-22 · Replies are streamed
+
+`draft_reply` uses `stream` instead of `invoke`, passing model tokens to an optional `on_token` callback and returning the final message from the last state. A reviewer sees the draft as it is written. Tokens come only from the `model` node, so tool results never reach the callback.

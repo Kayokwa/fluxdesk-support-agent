@@ -51,7 +51,7 @@ src/fluxdesk_support_agent/
   models.py              which Claude model does which job
   classify.py            category + urgency; `python -m` scores all 50 tickets
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
-  agent.py               the drafting agent: search, cite, redact personal data
+  agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
 tests/                   pytest; no API calls
 docker-compose.yml       local Postgres + pgvector and Mailpit
 docs/                    this file and decisions.md
