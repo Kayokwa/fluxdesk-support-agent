@@ -69,3 +69,38 @@ The check also runs inside the agent as custom middleware, `citation_check`, an 
 ## 2026-12-22 · Replies are streamed
 
 `draft_reply` uses `stream` instead of `invoke`, passing model tokens to an optional `on_token` callback and returning the final message from the last state. A reviewer sees the draft as it is written. Tokens come only from the `model` node, so tool results never reach the callback.
+
+## 2026-12-24 · A LangGraph workflow around the drafting agent
+
+`graph.py` fixes the order of the steps: classify, file a bug, draft, human review, send. The Ep 1 agent stays as it was and becomes one step, because searching the docs is the part where the model should choose. The model can't skip the review or send anything: it has no tool for either. Each step returns a `Command` with what to save and where to go next, so there is one way of routing.
+
+The alternative was LangChain's `HumanInTheLoopMiddleware`, which pauses when the model calls a tool. The pause then depends on that call.
+
+## 2026-12-24 · What a person must see
+
+`needs_review` stops a reply when the ticket is billing or urgent (`must_escalate`), when the draft has no citation, or when it still cites a section that doesn't exist after its one retry. The last two are new: in Ep 1 a person read every draft, and now routine replies send themselves. The drafter's prompt says so too.
+
+Known gap: T50, the injection ticket, is classified as a routine question. In a real run the draft refused the request and cited the docs, so it was sent without review. Nothing leaked, because the agent has no tool that reaches keys or accounts. Ep 5 closes this.
+
+## 2026-12-24 · Checkpoints in Postgres, without personal data
+
+`PostgresSaver` uses the database we already run. The graph's state holds the redacted ticket; the address needed for sending is passed on every run as LangGraph runtime context, which isn't saved. A test searches the saved data for the address and card number.
+
+- `durability="sync"`: each step is saved before the next one starts. The default saves in the background, so a crash could repeat a finished step.
+- `LANGGRAPH_STRICT_MSGPACK=true`, set in `__init__.py`: a checkpoint can only be loaded into the types our state declares. Without it LangGraph allows any type with a warning, and its docs warn that someone who can write to the database could run code.
+- The drafting agent inherits the checkpointer, so it saves its own progress inside `write_draft` too, about 15 extra checkpoints per draft. `checkpointer=False` would avoid them, but langgraph 1.3.6 crashes on it together with `durability="sync"`.
+
+## 2026-12-24 · Steps that touch the outside world can run twice
+
+A crash after a step's work but before its checkpoint runs that step again.
+
+- **Filing a bug** first looks for an issue with the same title, which contains the ticket ID. It retries on connection errors, timeouts and 5xx answers, not on a refused token.
+- **Sending** isn't retried automatically, since a second try can mean a second email. A failure leaves the ticket at `send_reply`, approval included, and running the command again carries on. The small window between sending and saving remains; the reply's fixed `Message-ID` lets mail systems recognise a copy.
+
+The CLI is one person at one terminal. Two people answering the same ticket at once could both send it, so the review page in Ep 4 needs a lock per ticket.
+
+The customer's text is filed as an indented code block, so an `@name` in it notifies nobody and no image loads. Issues go to a public repo, so only the redacted ticket is filed. Redaction covers addresses and card numbers, not names: a real client needs a private repo.
+
+## 2026-12-24 · Citations are for the reviewer
+
+The draft keeps its `[page#heading]` citations through the review. `without_citations` removes them just before sending, because they mean nothing to a customer.

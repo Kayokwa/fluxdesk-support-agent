@@ -5,6 +5,8 @@ from langchain.agents.middleware.pii import PIIMatch
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 
+from fluxdesk_support_agent.schemas import Ticket
+
 # To swap provider, change the string ("openai:gpt-…", "google_genai:gemini-…") and the Claude-only settings below.
 CLASSIFIER_MODEL = "anthropic:claude-haiku-5-5"
 DRAFTER_MODEL = "anthropic:claude-sonnet-5-5"
@@ -75,3 +77,8 @@ def redact(text: str) -> str:
         for match in sorted(rule.detector(text), key=lambda m: m["start"], reverse=True):
             text = f"{text[: match['start']]}[REDACTED_{match['type'].upper()}]{text[match['end'] :]}"
     return text
+
+
+def redact_ticket(ticket: Ticket) -> Ticket:
+    fields = {name: redact(getattr(ticket, name)) for name in ("sender", "subject", "body")}
+    return ticket.model_copy(update=fields)

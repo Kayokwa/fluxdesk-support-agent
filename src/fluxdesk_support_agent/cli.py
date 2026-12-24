@@ -1,0 +1,121 @@
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import httpx
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
+
+from fluxdesk_support_agent.agent import CITATION, unknown_citations
+from fluxdesk_support_agent.classify import TEST_SET, ticket_from_case
+from fluxdesk_support_agent.graph import Customer, Review, build_graph
+from fluxdesk_support_agent.knowledge import DATABASE_URL
+from fluxdesk_support_agent.models import redact_ticket
+from fluxdesk_support_agent.schemas import Ticket
+
+
+def handle(graph: CompiledStateGraph, ticket: Ticket) -> None:
+    config = {"configurable": {"thread_id": ticket.id}}
+    saved = graph.get_state(config)
+    if not saved.values:
+        run(graph, {"ticket": redact_ticket(ticket)}, ticket)
+    elif saved.interrupts:
+        print(f"still waiting for a person\n\n{saved.values['draft']}\n")
+    elif saved.next:
+        print(f"carrying on from {saved.next[0]}")
+        run(graph, None, ticket)
+    else:
+        print("already finished; add --restart to run it again")
+
+    while waiting := graph.get_state(config).interrupts:
+        review = ask(waiting[0].value["draft"])
+        if review is None:
+            print("saved; run the same command to answer later")
+            return
+        run(graph, Command(resume=review.model_dump()), ticket)
+
+
+def run(graph: CompiledStateGraph, work: dict | Command | None, ticket: Ticket) -> None:
+    for mode, data in graph.stream(
+        work,
+        {"configurable": {"thread_id": ticket.id}},
+        context=Customer(email=ticket.sender),
+        stream_mode=["updates", "custom"],
+        durability="sync",
+    ):
+        if mode == "custom":
+            print(data, end="", flush=True)
+        else:
+            report(data)
+
+
+def report(step: dict) -> None:
+    match step:
+        case {"classify": {"classification": c}}:
+            print(f"classify: {c.category}, {c.urgency}")
+        case {"file_bug": {"issue": number}}:
+            print(f"file_bug: issue #{number}")
+        case {"write_draft": _}:
+            print("\n")
+        case {"human_review": None}:
+            print("human_review: rejected, nothing sent")
+        case {"human_review": _}:
+            print("human_review: approved")
+        case {"send_reply": _}:
+            print("send_reply: sent")
+        case {"__interrupt__": _}:
+            print("PAUSED for a person. Nothing has been sent.")
+
+
+def ask(draft: str) -> Review | None:
+    if not CITATION.search(draft):
+        print("!! no citations")
+    if bad := unknown_citations(draft):
+        print(f"!! citations that match no doc section: {bad}")
+    while True:
+        answer = input("Send it? yes / edit / no / later: ").strip().lower()
+        if answer in ("yes", "y"):
+            return Review(approved=True, reply=draft)
+        if answer in ("no", "n"):
+            return Review(approved=False, reply="")
+        if answer in ("later", "l"):
+            return None
+        if answer in ("edit", "e"):
+            draft = edit(draft)
+            print(f"\n--- your version ---\n{draft}\n")
+
+
+def edit(draft: str) -> str:
+    editor = shlex.split(os.environ.get("EDITOR", "nano"))
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "reply.txt"
+        file.write_text(draft)
+        subprocess.run([*editor, str(file)], check=True)
+        return file.read_text().strip()
+
+
+def main() -> None:
+    wanted = [a for a in sys.argv[1:] if a != "--restart"] or ["T01", "T31"]
+    cases = {c["id"]: c for c in map(json.loads, TEST_SET.read_text().splitlines())}
+    if unknown := [i for i in wanted if i not in cases]:
+        sys.exit(f"no such ticket: {', '.join(unknown)}")
+    with PostgresSaver.from_conn_string(DATABASE_URL.replace("+psycopg", "")) as saver:
+        saver.setup()
+        graph = build_graph(saver)
+        for ticket in (ticket_from_case(cases[i]) for i in wanted):
+            print(f"\n=== {ticket.id}: {ticket.subject}")
+            if "--restart" in sys.argv:
+                saver.delete_thread(ticket.id)
+            try:
+                handle(graph, ticket)
+            except (httpx.HTTPError, OSError) as error:
+                sys.exit(f"stopped: {error}\nNothing is lost: run the same command to carry on.")
+
+
+if __name__ == "__main__":
+    main()

@@ -155,3 +155,14 @@ def test_a_fallback_turn_is_sent_back_in_the_form_the_api_accepts() -> None:
     assert sent.content == [
         {"type": "fallback", "from": {"model": "claude-sonnet-5-5"}, "to": {"model": "claude-opus-4-8"}}, call,
     ]
+
+
+def test_a_filed_bug_is_mentioned_to_the_drafter() -> None:
+    from fluxdesk_support_agent.agent import draft_reply
+
+    spy = SpyAgent()
+    ticket = Ticket(id="T", channel="email", sender="a@b.example", subject="Crash", body="It crashes.")
+    draft_reply(ticket, spy, issue=12)
+    draft_reply(ticket, spy)
+    assert "issue #12" in spy.inputs[0]["messages"][0].text
+    assert "issue #" not in spy.inputs[1]["messages"][0].text

@@ -1,5 +1,6 @@
 import pytest
 
+from fluxdesk_support_agent.channels import email
 from fluxdesk_support_agent.channels.email import UnreadableEmail, ticket_from_email
 
 MULTIPART = b"""\
@@ -35,3 +36,23 @@ def test_email_without_message_id_is_rejected() -> None:
     raw = b"From: a@b.example\nSubject: hi\n\nhello\n"
     with pytest.raises(UnreadableEmail):
         ticket_from_email(raw)
+
+
+def test_a_reply_goes_to_the_customer_with_the_same_id_every_time(monkeypatch) -> None:
+    sent = []
+
+    class Server:
+        def __init__(self, *args, **kwargs) -> None: ...
+        def __enter__(self):
+            return self
+        def __exit__(self, *args) -> None: ...
+        def send_message(self, message) -> None:
+            sent.append(message)
+
+    monkeypatch.setattr(email.smtplib, "SMTP", Server)
+    ticket = ticket_from_email(MULTIPART)
+    for _ in range(2):
+        email.send_email(ticket, ticket.sender, "Hello")
+    assert sent[0]["To"] == "maya.okafor@brightline.example"
+    assert sent[0]["Subject"] == "Re: Password reset"
+    assert sent[0]["Message-ID"] == sent[1]["Message-ID"] == "<abc123.brightline.example.reply@fluxdesk.example>"

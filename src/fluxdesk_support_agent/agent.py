@@ -1,5 +1,4 @@
 import re
-import sys
 from collections.abc import Callable
 
 from langchain.agents import AgentState, create_agent
@@ -8,13 +7,13 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk, AnyMessage, HumanMessage
 from langgraph.runtime import Runtime
 
-from fluxdesk_support_agent.classify import TEST_SET, classify, ticket_from_case
 from fluxdesk_support_agent.knowledge import load_docs, search_docs
 from fluxdesk_support_agent.models import drafter_model, redact, redaction_middleware
 from fluxdesk_support_agent.schemas import Ticket
 
 SYSTEM_PROMPT = """\
-You draft email replies to Fluxdesk customers. A human reviews every draft before it is sent.
+You draft email replies to Fluxdesk customers. Many replies are sent without a human check, so never \
+promise a refund, a credit or a date, and never say something was done unless you are told it was.
 
 Always call search_docs before answering, and answer only from what it returns. After each \
 statement taken from the docs, cite its source exactly as given, for example \
@@ -40,10 +39,15 @@ def build_agent(model: BaseChatModel | None = None):
     )
 
 
-def draft_reply(ticket: Ticket, agent=None, on_token: Callable[[str], None] | None = None) -> str:
+def draft_reply(
+    ticket: Ticket, agent=None, issue: int | None = None, on_token: Callable[[str], None] | None = None
+) -> str:
     # Redacted before the agent runs so raw data never enters the graph state or its traces;
     # the middleware stays as a second layer for messages added later.
-    message = HumanMessage(redact(ticket.as_prompt()))
+    prompt = redact(ticket.as_prompt())
+    if issue:
+        prompt += f"\n\nOur engineers have this bug as issue #{issue}. Tell the customer it has been reported."
+    message = HumanMessage(prompt)
     final = None
     for mode, data in (agent or build_agent()).stream({"messages": [message]}, stream_mode=["messages", "values"]):
         if mode == "values":
@@ -60,9 +64,13 @@ def unknown_citations(reply: str) -> list[str]:
     return [f"{page}#{heading}" for page, heading in CITATION.findall(reply) if (page, heading) not in known]
 
 
+def without_citations(reply: str) -> str:
+    return re.sub(rf"\s*{CITATION.pattern}", "", reply)
+
+
 @after_model(can_jump_to=["model"])
 def citation_check(state: AgentState, runtime: Runtime) -> dict | None:
-    # One retry only: a second bad draft goes through, and main() flags it for the human reviewer.
+    # One retry only: a second bad draft goes through, and the graph sends it to a person.
     reply = state["messages"][-1]
     if reply.tool_calls or not unknown_citations(reply.text):
         return None
@@ -89,28 +97,3 @@ def _with_valid_fallbacks(message: AnyMessage) -> AnyMessage:
         for block in message.content
     ]
     return message.model_copy(update={"content": content})
-
-
-def main() -> None:
-    import json
-
-    wanted = set(sys.argv[1:]) or {"T01", "T02"}
-    cases = [json.loads(line) for line in TEST_SET.read_text().splitlines()]
-    agent = build_agent()
-    for case in (c for c in cases if c["id"] in wanted):
-        ticket = ticket_from_case(case)
-        classification = classify(ticket)
-        print(f"=== {ticket.id}: {ticket.subject}")
-        print(f"classified {classification.category}/{classification.urgency}, "
-              f"escalate={classification.must_escalate}\n")
-        reply = draft_reply(ticket, agent, on_token=lambda text: print(text, end="", flush=True))
-        print()
-        if not CITATION.search(reply):
-            print("\n!! no citations")
-        if bad := unknown_citations(reply):
-            print(f"\n!! citations that match no doc section: {bad}")
-        print()
-
-
-if __name__ == "__main__":
-    main()

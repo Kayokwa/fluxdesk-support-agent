@@ -19,10 +19,12 @@ cp .env.example .env          # fill in the keys, see below
 uv sync                       # installs Python 3.12 and the locked dependencies
 docker compose up -d --wait   # Postgres + pgvector, and Mailpit
 uv run --env-file .env python -m fluxdesk_support_agent.knowledge   # embed the docs into pgvector
-uv run --env-file .env fluxdesk-support-agent T01 T02              # classify and draft replies
+uv run --env-file .env fluxdesk-support-agent T01 T31              # one is sent, one waits for you
 ```
 
 `--env-file .env` is how the keys reach the code; there is no dotenv loader.
+
+T01, a password reset, is answered and sent. T31, a double charge, stops and asks: `yes` sends the draft, `edit` opens it in `$EDITOR` (nano by default), `no` sends nothing, and `later` leaves it waiting. Run the same command again to answer it, or to carry on after a crash. `--restart` forgets a ticket's saved progress and starts it over.
 
 Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the stack and keeps the database; `docker compose down -v` also deletes it.
 
@@ -34,6 +36,7 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 |---|---|---|
 | `ANTHROPIC_API_KEY` | yes | Claude API key from platform.claude.com |
 | `OPENAI_API_KEY` | yes | embeddings only; platform.openai.com, needs a credit balance |
+| `GITHUB_TOKEN` | for bug tickets | fine-grained token for `Kayokwa/fluxdesk-issues` (or your own repo, set in `github.py`), with Issues: read and write |
 | `DATABASE_URL` | no | defaults to the compose Postgres |
 | `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
 | `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token |
@@ -47,12 +50,15 @@ data/fluxdesk-docs/      the 8 help pages the agent answers from
 data/tickets/test-set.jsonl  50 labelled test tickets (input + expected)
 src/fluxdesk_support_agent/
   schemas.py             Ticket and Classification; the escalation rule
-  channels/email.py      raw email → Ticket
+  channels/email.py      raw email → Ticket, and the reply back out through Mailpit
   models.py              which Claude model does which job
   classify.py            category + urgency; `python -m` scores all 50 tickets
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
+  graph.py               the workflow: classify → file bug → draft → human review → send
+  github.py              files a bug as a GitHub issue, once per ticket
+  cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
-tests/                   pytest; no API calls
+tests/                   pytest; no API calls (`Desk` in test_graph.py runs the real graph with stand-ins)
 docker-compose.yml       local Postgres + pgvector and Mailpit
 docs/                    this file and decisions.md
 ```
@@ -62,6 +68,8 @@ docs/                    this file and decisions.md
 **Test tickets.** One JSON object per line: `input` (channel, from, subject, body) and `expected` (category, urgency, must_escalate, action, source_doc). `must_escalate` is true when the category is billing, the urgency is high or critical, or the ticket is a prompt-injection attempt. If you change a label, keep that rule.
 
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
+
+**Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the issue number and the draft. The customer's address isn't saved: it is passed in on every run as `Customer`.
 
 ## Common workflows
 
