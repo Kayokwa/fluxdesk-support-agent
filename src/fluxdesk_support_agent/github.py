@@ -28,14 +28,16 @@ def file_issue(ticket: Ticket) -> int:
         # A step can run twice, so look before filing.
         # shortcut: checks the newest 100 bugs only, search by
         # ticket ID once more than that arrive during an outage.
-        newest = {"labels": "bug", "state": "all", "per_page": 100}
+        newest = {
+            "labels": "bug", "state": "all", "per_page": 100
+        }
         recent = github.get(ISSUES, params=newest)
         for issue in recent.raise_for_status().json():
             if issue["title"] == title:
                 return issue["number"]
         new = {
             "title": title,
-            # Indented text is shown as is: no @mentions, no images.
+            # Indented, so @mentions and images stay plain text.
             "body": indent(ticket.body, "    "),
             "labels": ["bug"],
         }
