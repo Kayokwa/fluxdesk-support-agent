@@ -7,6 +7,8 @@ from fluxdesk_support_agent.schemas import Ticket
 
 ISSUES = "/repos/Kayokwa/fluxdesk-issues/issues"
 
+NEWEST_BUGS = {"labels": "bug", "state": "all", "per_page": 100}
+
 
 def github_client() -> httpx.Client:
     token = os.environ.get("GITHUB_TOKEN")
@@ -26,18 +28,15 @@ def file_issue(ticket: Ticket) -> int:
     title = f"[{ticket.id}] {ticket.subject}"
     with github_client() as github:
         # A step can run twice, so look before filing.
-        # shortcut: checks the newest 100 bugs only, search by
-        # ticket ID once more than that arrive during an outage.
-        newest = {
-            "labels": "bug", "state": "all", "per_page": 100
-        }
-        recent = github.get(ISSUES, params=newest)
+        # shortcut: only the newest 100 bugs. Search by
+        # ticket ID once an outage can bring more than that.
+        recent = github.get(ISSUES, params=NEWEST_BUGS)
         for issue in recent.raise_for_status().json():
             if issue["title"] == title:
                 return issue["number"]
         new = {
             "title": title,
-            # Indented, so @mentions and images stay plain text.
+            # Indented, so @mentions stay plain text.
             "body": indent(ticket.body, "    "),
             "labels": ["bug"],
         }
