@@ -46,7 +46,7 @@ def draft_reply(
     # the middleware stays as a second layer for messages added later.
     prompt = redact(ticket.as_prompt())
     if issue:
-        prompt += f"\n\nOur engineers have this bug as issue #{issue}. Tell the customer it has been reported."
+        prompt += f"\n\nThis bug has been reported to our engineers as issue #{issue}. Tell the customer."
     message = HumanMessage(prompt)
     final = None
     for mode, data in (agent or build_agent()).stream({"messages": [message]}, stream_mode=["messages", "values"]):

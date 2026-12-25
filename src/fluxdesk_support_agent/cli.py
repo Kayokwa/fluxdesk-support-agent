@@ -41,6 +41,7 @@ def handle(graph: CompiledStateGraph, ticket: Ticket) -> None:
 
 
 def run(graph: CompiledStateGraph, work: dict | Command | None, ticket: Ticket) -> None:
+    typed = ""
     for mode, data in graph.stream(
         work,
         {"configurable": {"thread_id": ticket.id}},
@@ -49,19 +50,21 @@ def run(graph: CompiledStateGraph, work: dict | Command | None, ticket: Ticket) 
         durability="sync",
     ):
         if mode == "custom":
+            typed += data
             print(data, end="", flush=True)
         else:
-            report(data)
+            report(data, typed)
 
 
-def report(step: dict) -> None:
+def report(step: dict, typed: str) -> None:
     match step:
         case {"classify": {"classification": c}}:
             print(f"classify: {c.category}, {c.urgency}")
         case {"file_bug": {"issue": number}}:
             print(f"file_bug: issue #{number}")
-        case {"write_draft": _}:
-            print("\n")
+        case {"write_draft": {"draft": draft}}:
+            # After a crash or a rewrite, what was typed out isn't what would be sent.
+            print("\n" if typed == draft else f"\n\nthe reply is now:\n\n{draft}\n")
         case {"human_review": None}:
             print("human_review: rejected, nothing sent")
         case {"human_review": _}:

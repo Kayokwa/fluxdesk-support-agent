@@ -78,7 +78,9 @@ The alternative was LangChain's `HumanInTheLoopMiddleware`, which pauses when th
 
 ## 2026-12-24 · What a person must see
 
-`needs_review` stops a reply when the ticket is billing or urgent (`must_escalate`), when the draft has no citation, or when it still cites a section that doesn't exist after its one retry. The last two are new: in Ep 1 a person read every draft, and now routine replies send themselves. The drafter's prompt says so too.
+`needs_review` stops a reply when the ticket is billing or urgent (`must_escalate`), when the draft promises that a teammate will follow up, when it has no citation, or when it still cites a section that doesn't exist after its one retry. The last three are new: in Ep 1 a person read every draft, and now routine replies send themselves. The drafter's prompt says so too.
+
+The teammate rule came from a real run: T27's draft cited a loosely related section, so it was sent, and promised a follow-up nobody knew about. The prompt asks for the word "teammate" when the docs have no answer, so the rule looks for that word. A false match only costs a review.
 
 Known gap: T50, the injection ticket, is classified as a routine question. In a real run the draft refused the request and cited the docs, so it was sent without review. Nothing leaked, because the agent has no tool that reaches keys or accounts. Ep 5 closes this.
 

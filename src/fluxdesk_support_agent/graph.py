@@ -73,6 +73,8 @@ def write_draft(
 def needs_review(result: Classification, draft: str) -> bool:
     if result.must_escalate:
         return True
+    if "teammate" in draft.lower():
+        return True
     if not CITATION.search(draft):
         return True
     return bool(unknown_citations(draft))

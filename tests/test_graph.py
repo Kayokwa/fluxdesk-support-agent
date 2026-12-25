@@ -71,8 +71,8 @@ def test_escalations_always_stop_before_sending(desk, category, urgency) -> None
     assert desk.waiting_at() == ("human_review",)
 
 
-@pytest.mark.parametrize("draft", ["A teammate will follow up.", "Do this [billing-and-refunds#Made up]."])
-def test_a_draft_without_a_real_source_stops_even_on_a_routine_ticket(desk, draft) -> None:
+@pytest.mark.parametrize("draft", ["Restart the app.", "Do this [billing-and-refunds#Made up].", f"{CITED} A teammate will follow up."])
+def test_a_draft_with_no_real_source_or_a_promised_follow_up_stops_even_on_a_routine_ticket(desk, draft) -> None:
     desk.draft = draft
     desk.start()
     assert desk.sent == [] and desk.waiting_at() == ("human_review",)
