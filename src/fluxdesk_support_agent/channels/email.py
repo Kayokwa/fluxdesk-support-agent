@@ -38,8 +38,9 @@ def send_email(ticket: Ticket, to: str, body: str) -> None:
     message["From"] = SUPPORT_ADDRESS
     message["To"] = to
     message["Subject"] = f"Re: {ticket.subject}"
-    # The same ID every time, so a second send after a crash can be recognised as a copy.
-    message["Message-ID"] = f"<{ticket.id.replace('@', '.')}.reply@fluxdesk.example>"
+    # The same ID every time, so a repeated send looks like a copy.
+    name = ticket.id.replace("@", ".")
+    message["Message-ID"] = f"<{name}.reply@fluxdesk.example>"
     message.set_content(body)
     with smtplib.SMTP(*SMTP_SERVER, timeout=10) as server:
         server.send_message(message)

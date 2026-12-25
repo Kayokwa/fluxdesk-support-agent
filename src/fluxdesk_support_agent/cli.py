@@ -18,6 +18,8 @@ from fluxdesk_support_agent.knowledge import DATABASE_URL
 from fluxdesk_support_agent.models import redact_ticket
 from fluxdesk_support_agent.schemas import Ticket
 
+CHECKPOINT_DB = DATABASE_URL.replace("+psycopg", "")  # the same database, without SQLAlchemy's driver name
+
 
 def handle(graph: CompiledStateGraph, ticket: Ticket) -> None:
     config = {"configurable": {"thread_id": ticket.id}}
@@ -107,7 +109,7 @@ def main() -> None:
     cases = {c["id"]: c for c in map(json.loads, TEST_SET.read_text().splitlines())}
     if unknown := [i for i in wanted if i not in cases]:
         sys.exit(f"no such ticket: {', '.join(unknown)}")
-    with PostgresSaver.from_conn_string(DATABASE_URL.replace("+psycopg", "")) as saver:
+    with PostgresSaver.from_conn_string(CHECKPOINT_DB) as saver:
         saver.setup()
         graph = build_graph(saver)
         for ticket in (ticket_from_case(cases[i]) for i in wanted):
