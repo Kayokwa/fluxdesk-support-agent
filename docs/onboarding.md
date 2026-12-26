@@ -82,5 +82,5 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 - **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
 - **Run the tests:** `uv run pytest -q`
 - **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
-- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about two minutes, for a little over a dollar. It files no bugs and sends no email.
+- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about a minute, for a little over a dollar. It files no bugs and sends no email.
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`
