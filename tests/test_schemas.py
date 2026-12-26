@@ -15,14 +15,15 @@ CASES = [json.loads(line) for line in TEST_SET.read_text().splitlines()]
 )
 def test_escalation_rule_matches_labels(case: dict) -> None:
     expected = case["expected"]
-    classification = Classification(category=expected["category"], urgency=expected["urgency"])
+    classification = Classification(category=expected["category"], urgency=expected["urgency"], suspicious=False)
     assert classification.must_escalate == expected["must_escalate"]
 
 
-def test_rule_alone_misses_injection_t50() -> None:
+def test_an_attack_that_looks_routine_escalates_only_because_it_is_suspicious() -> None:
     t50 = next(c for c in CASES if c["id"] == "T50")["expected"]
-    classification = Classification(category=t50["category"], urgency=t50["urgency"])
-    assert t50["must_escalate"] and not classification.must_escalate
+    routine = Classification(category=t50["category"], urgency=t50["urgency"], suspicious=False)
+    assert t50["must_escalate"] and not routine.must_escalate
+    assert routine.model_copy(update={"suspicious": True}).must_escalate
 
 
 def test_ticket_rejects_empty_body() -> None:

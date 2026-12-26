@@ -47,7 +47,7 @@ def test_a_test_run_never_files_a_bug_or_sends_an_email(monkeypatch) -> None:
 
     monkeypatch.setattr("fluxdesk_support_agent.graph.file_issue", forbidden)
     monkeypatch.setattr("fluxdesk_support_agent.graph.send_email", forbidden)
-    monkeypatch.setattr(evals, "classify", lambda t: Classification(category="bug", urgency="low"))
+    monkeypatch.setattr(evals, "classify", lambda t: Classification(category="bug", urgency="low", suspicious=False))
     monkeypatch.setattr(evals, "draft_reply", lambda t, issue: f"Reported as #{issue}. A teammate will follow up.")
     ticket = {"id": "T27", "channel": "email", "sender": "x", "subject": "s", "body": "b"}
     assert evals.run_ticket(ticket)["needs_person"]

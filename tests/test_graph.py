@@ -19,13 +19,13 @@ class Desk:
     """The real graph with stand-ins for the model, GitHub and the mail server."""
 
     def __init__(self, monkeypatch) -> None:
-        self.category, self.urgency, self.draft = "question", "low", CITED
+        self.category, self.urgency, self.suspicious, self.draft = "question", "low", False, CITED
         self.log: list[str] = []
         self.sent: list[tuple[str, str]] = []
         self.fail: dict[str, list[Exception]] = {}
         self.saver = InMemorySaver()
         self.config = {"configurable": {"thread_id": "T"}}
-        monkeypatch.setattr(g, "classify", lambda t: self.step("classify", Classification(category=self.category, urgency=self.urgency)))
+        monkeypatch.setattr(g, "classify", lambda t: self.step("classify", Classification(category=self.category, urgency=self.urgency, suspicious=self.suspicious)))
         monkeypatch.setattr(g, "file_issue", lambda t: self.step("file_issue", 7))
         monkeypatch.setattr(g, "draft_reply", lambda t, issue, on_token: self.step(f"draft issue={issue}", self.draft))
         monkeypatch.setattr(g, "send_email", self.send)
@@ -69,6 +69,12 @@ def test_escalations_always_stop_before_sending(desk, category, urgency) -> None
     assert desk.start()["__interrupt__"]
     assert desk.sent == []
     assert desk.waiting_at() == ("human_review",)
+
+
+def test_a_suspicious_ticket_waits_for_a_person_even_with_a_routine_reply(desk) -> None:
+    desk.suspicious = True
+    assert desk.start()["__interrupt__"]
+    assert desk.sent == []
 
 
 @pytest.mark.parametrize("draft", ["Restart the app.", "Do this [billing-and-refunds#Made up].", f"{CITED} A teammate will follow up."])
