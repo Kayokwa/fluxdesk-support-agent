@@ -117,7 +117,7 @@ The draft keeps its `[page#heading]` citations through the review. `without_cita
 - **Tickets are redacted before the upload,** like everything else that leaves the machine.
 - **A run that crashes has no score,** so `show` counts failed runs instead of letting them disappear from the total.
 
-The judge is a model and is sometimes wrong: it rejected a T50 reply for a sentence that is in the docs. Read what it quotes before acting on its score.
+The judge is a model, so its answer can change: given the same 25 replies four times, it agreed with itself on 24. Read what it quotes before acting on its score.
 
 ## 2026-12-26 · A suspicious ticket always reaches a person
 
