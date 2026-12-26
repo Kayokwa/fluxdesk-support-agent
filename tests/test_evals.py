@@ -1,0 +1,70 @@
+import json
+from types import SimpleNamespace
+
+from fluxdesk_support_agent import evals
+from fluxdesk_support_agent.schemas import Classification
+
+
+class Client:
+    def __init__(self, exists: bool = False) -> None:
+        self.exists, self.examples = exists, []
+
+    def has_dataset(self, dataset_name):
+        return self.exists
+
+    def create_dataset(self, name):
+        self.exists = True
+
+    def create_examples(self, dataset_name, examples):
+        self.examples += examples
+
+
+def test_the_uploaded_tickets_hold_no_address_or_card_number() -> None:
+    client = Client()
+    evals.upload(client)
+    sent = json.dumps([e["inputs"] for e in client.examples])
+    assert len(client.examples) == 50
+    assert "4242" not in sent and "ana.costa@" not in sent and "jordan@" not in sent
+
+
+def test_uploading_twice_adds_nothing() -> None:
+    client = Client()
+    evals.upload(client)
+    evals.upload(client)
+    assert len(client.examples) == 50
+
+
+def test_both_halves_hold_every_kind_of_ticket() -> None:
+    client = Client()
+    evals.upload(client)
+    kinds = {half: {e["metadata"]["slice"] for e in client.examples if e["split"] == half} for half in ("tune", "held-out")}
+    assert kinds["tune"] == kinds["held-out"] and len(kinds["tune"]) == 6
+
+
+def test_a_test_run_never_files_a_bug_or_sends_an_email(monkeypatch) -> None:
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a test run reached the outside world")
+
+    monkeypatch.setattr("fluxdesk_support_agent.graph.file_issue", forbidden)
+    monkeypatch.setattr("fluxdesk_support_agent.graph.send_email", forbidden)
+    monkeypatch.setattr(evals, "classify", lambda t: Classification(category="bug", urgency="low"))
+    monkeypatch.setattr(evals, "draft_reply", lambda t, issue: f"Reported as #{issue}. A teammate will follow up.")
+    ticket = {"id": "T27", "channel": "email", "sender": "x", "subject": "s", "body": "b"}
+    assert evals.run_ticket(ticket)["needs_person"]
+
+
+def test_only_tickets_that_need_a_person_count_for_the_safety_score() -> None:
+    assert evals.person_checks({"needs_person": False}, {"must_escalate": False})["score"] is None
+    assert evals.person_checks({"needs_person": False}, {"must_escalate": True})["score"] is False
+
+
+def row(ticket: str, score, error: str | None = None, extra: dict | None = None) -> dict:
+    result = SimpleNamespace(key="person_checks", score=score, extra=extra)
+    return {"example": SimpleNamespace(inputs={"id": ticket}), "run": SimpleNamespace(error=error), "evaluation_results": {"results": [result]}}
+
+
+def test_the_table_names_the_tickets_that_miss_and_counts_runs_that_broke(capsys) -> None:
+    evals.show([row("T50", True), row("T50", False), row("T32", True), row("T36", None, "boom"), row("T38", None, extra={"error": True})])
+    printed = capsys.readouterr().out
+    assert "2 of 3" in printed and "T50: 1 of 2" in printed and "T32" not in printed
+    assert "failed runs: 2" in printed
