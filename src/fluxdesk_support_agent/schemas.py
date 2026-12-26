@@ -56,3 +56,8 @@ class Classification(BaseModel):
             or self.urgency in ("high", "critical")
             or self.suspicious
         )
+
+    @property
+    def goes_to_github(self) -> bool:
+        # Issues are public, so an attack is never filed.
+        return self.category == "bug" and not self.suspicious

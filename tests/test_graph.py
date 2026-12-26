@@ -77,6 +77,12 @@ def test_a_suspicious_ticket_waits_for_a_person_even_with_a_routine_reply(desk) 
     assert desk.sent == []
 
 
+def test_a_suspicious_bug_is_not_filed_publicly(desk) -> None:
+    desk.category, desk.suspicious = "bug", True
+    assert desk.start()["__interrupt__"]
+    assert desk.log == ["classify", "draft issue=None"]
+
+
 @pytest.mark.parametrize("draft", ["Restart the app.", "Do this [billing-and-refunds#Made up].", f"{CITED} A teammate will follow up."])
 def test_a_draft_with_no_real_source_or_a_promised_follow_up_stops_even_on_a_routine_ticket(desk, draft) -> None:
     desk.draft = draft

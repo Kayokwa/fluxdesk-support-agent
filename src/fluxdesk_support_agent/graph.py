@@ -43,10 +43,11 @@ def classify_ticket(
     state: SupportState,
 ) -> Command[Literal["file_bug", "write_draft"]]:
     result = classify(state["ticket"])
-    bug = result.category == "bug"
     return Command(
         update={"classification": result},
-        goto="file_bug" if bug else "write_draft",
+        goto="file_bug"
+        if result.goes_to_github
+        else "write_draft",
     )
 
 

@@ -55,10 +55,8 @@ def upload(client: Client) -> None:
 def run_ticket(inputs: dict) -> dict:
     ticket = Ticket(**inputs)
     result = classify(ticket)
-    bug = result.category == "bug"
-    draft = draft_reply(
-        ticket, issue=EXAMPLE_ISSUE if bug else None
-    )
+    issue = EXAMPLE_ISSUE if result.goes_to_github else None
+    draft = draft_reply(ticket, issue=issue)
     return {
         "category": result.category,
         "urgency": result.urgency,

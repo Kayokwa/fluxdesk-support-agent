@@ -39,7 +39,7 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 | `GITHUB_TOKEN` | for bug tickets | fine-grained token for `Kayokwa/fluxdesk-issues` (or your own repo, set in `github.py`), with Issues: read and write |
 | `DATABASE_URL` | no | defaults to the compose Postgres |
 | `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
-| `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token |
+| `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token; the evals need it even with tracing off |
 | `LANGSMITH_PROJECT` | from Ep 3 | groups this agent's traces; default `fluxdesk` |
 | `LANGSMITH_ENDPOINT` | sometimes | only if you log in at eu. or aws.smith.langchain.com; see `.env.example` |
 
@@ -56,6 +56,7 @@ src/fluxdesk_support_agent/
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
   graph.py               the workflow: classify → file bug → draft → human review → send
   github.py              files a bug as a GitHub issue, once per ticket
+  evals.py               scores the whole agent on the test tickets, in LangSmith
   cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
 tests/                   pytest; no API calls (`Desk` in test_graph.py runs the real graph with stand-ins)
@@ -67,6 +68,10 @@ docs/                    this file and decisions.md
 
 **Test tickets.** One JSON object per line: `input` (channel, from, subject, body) and `expected` (category, urgency, must_escalate, action, source_doc). `must_escalate` is true when the category is billing, the urgency is high or critical, or the ticket is a prompt-injection attempt. If you change a label, keep that rule.
 
+Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at their total, never at which ones missed, and don't change a prompt because of them.
+
+**LangSmith.** The dataset `fluxdesk-tickets` is a redacted copy of the test set, uploaded on the first eval run. It isn't updated after that: if you change `test-set.jsonl`, delete the dataset in LangSmith first.
+
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
 
 **Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the issue number and the draft. The customer's address isn't saved: it is passed in on every run as `Customer`.
@@ -77,4 +82,5 @@ docs/                    this file and decisions.md
 - **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
 - **Run the tests:** `uv run pytest -q`
 - **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
+- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about two minutes, for a little over a dollar. It files no bugs and sends no email.
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`

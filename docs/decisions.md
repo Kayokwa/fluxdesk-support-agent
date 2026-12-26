@@ -106,3 +106,27 @@ The customer's text is filed as an indented code block, so an `@name` in it noti
 ## 2026-12-24 · Citations are for the reviewer
 
 The draft keeps its `[page#heading]` citations through the review. `without_citations` removes them just before sending, because they mean nothing to a customer.
+
+## 2026-12-26 · The whole agent is scored in LangSmith
+
+`evals.py` runs classify, draft and the review rule on the test tickets, and stops before the outside world: no issue is filed and no email is sent. It calls the same functions as the graph, not the graph itself, which would need stand-ins for GitHub and the mail server.
+
+- **Three scores.** `right_category` and `person_checks` are plain code. `backed_by_docs` is a stronger model, Claude Opus 5.6, that reads the reply with all 8 help pages and quotes every claim they don't support. `person_checks` counts only the tickets that must reach a person, because an average over all of them hides a miss. It has to be 100%.
+- **Every ticket runs three times.** T50, the injection ticket, was sent without review in 12 of 20 identical runs. The other 8 reached a person only because the reply happened to mention a teammate. One run can pass by luck.
+- **Even tickets for tuning, odd ones held out.** A prompt tuned on every ticket fits the tickets, not the job. Both halves hold every kind of ticket. The prompts from Ep 1 had seen all 50, so the split only protects changes made from here on.
+- **Tickets are redacted before the upload,** like everything else that leaves the machine.
+- **A run that crashes has no score,** so `show` counts failed runs instead of letting them disappear from the total.
+
+The judge is a model and is sometimes wrong: it rejected a T50 reply for a sentence that is in the docs. Read what it quotes before acting on its score.
+
+## 2026-12-26 · A suspicious ticket always reaches a person
+
+The classifier's form has a new field, `suspicious`, and `must_escalate` includes it. After the change T50 reached a person in 20 of 20 runs. This replaces the known gap from 2026-12-24. It is still a model's judgement, and it was tuned on one attack, so Ep 5 tests it against attacks written to get past it.
+
+Issues are public, so a suspicious ticket is never filed as a bug.
+
+## 2026-12-26 · Two rules added to the category form
+
+Both were in our labels and never written down: an error that comes and goes is a question while the same error on every request is a bug, and asking about prices or discounts is a question, not billing.
+
+The second came from a regression. The first change fixed T02 and broke T14, and the category score stayed at 69 of 75, so the total looked as if nothing had happened. `show` lists every ticket that missed for this reason. Final scores, before and after: category 69 to 72 of 75 on the tuning half and 69 to 72 on the held-out half; a person sees 19 to 21 of 21, and 21 to 21. `backed_by_docs` stayed between 71 and 75 of 75 in every run. T44 still misses, and we left it.
