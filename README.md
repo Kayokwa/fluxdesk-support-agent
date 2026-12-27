@@ -12,7 +12,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 |---|---|---|
 | [1. LangChain](https://youtu.be/S93xv80hQ4U) | sorts a ticket, searches the docs, drafts a reply with sources | `ep1-langchain` |
 | [2. LangGraph](https://youtu.be/rdMYk5oqY3Q) | sends replies, waits for a person, carries on after a crash | `ep2-langgraph` |
-| 3. LangSmith | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
+| [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
 
 ## Set it up
 
