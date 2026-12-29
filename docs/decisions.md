@@ -160,3 +160,25 @@ Known limits: nobody is named in the record of who approved a reply, and the mai
 ## 2026-12-28 · The container
 
 One image for the app and for loading the docs. `.dockerignore` lists what may go in, so `.env` can't. It runs as `nobody`. The server adds `docker-compose.server.yml` on top of the local file, so both use the same Postgres and Mailpit. Everything together used about 370 MB with eight tickets at once.
+
+## 2026-12-28 · Terraform creates the server and nothing else
+
+`infra/` describes one DigitalOcean server, its firewall, SSH key and domain. Secrets stay out, because Terraform writes everything it is given into its state file as plain text; a person copies `.env` over once. The state stays on the maintainer's machine. A team needs shared state with a lock.
+
+Changing the first-start file or the SSH key makes Terraform replace the server, and the database is on it. `prevent_destroy` turns that into an error.
+
+One server is enough to teach with. A real client needs two behind a load balancer, a managed Postgres, an email provider and named logins. DigitalOcean blocks the usual mail ports, so sending has to go through a provider's web API. AWS has its own email service, which can also receive, but needs far more set up around it.
+
+## 2026-12-28 · The server fetches its updates
+
+A push to `deploy` runs the tests and the evals. If they pass, GitHub moves `live` to that commit, and the server, which looks every minute, starts it. GitHub holds no key to the server, and SSH is open to one address. The job that can write to the repo runs none of our code or packages. Anyone who can push to `live` can run code on the server, so a team needs a branch rule on it.
+
+`update.sh` builds the image and loads the docs while the old version still answers, then switches. If the new version isn't healthy it goes back, prints the last log lines, and leaves that version alone. A build or docs failure is tried again the next minute, since it's usually the network. Images are named after their commit, so going back needs no build.
+
+Going back doesn't undo a change to the database. A change to a table has to work with the version before it.
+
+Tested on an Ubuntu 24.04 container with 2 GB and one processor, running the real first-start file: a good update kept the site away for 8 seconds, a version that crashed for 24, a broken Caddyfile for 17.
+
+## 2026-12-28 · Embed the docs before deleting the old ones
+
+`ingest` used to empty the table and then call OpenAI. A failure in between left a running agent with no docs. It now embeds first.

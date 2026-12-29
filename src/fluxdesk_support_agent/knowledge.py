@@ -48,14 +48,17 @@ def vector_store() -> PGVectorStore:
 
 
 def ingest() -> int:
+    chunks = load_docs()
+    texts = [chunk.page_content for chunk in chunks]
+    # Embed first: if OpenAI fails, the old docs are still there.
+    embeddings = OpenAIEmbeddings(model=EMBEDDING_MODEL).embed_documents(texts)
     _engine().init_vectorstore_table(
         TABLE,
         EMBEDDING_SIZE,
         metadata_columns=[Column("page", "TEXT"), Column("heading", "TEXT")],
         overwrite_existing=True,
     )
-    chunks = load_docs()
-    vector_store().add_documents(chunks)
+    vector_store().add_embeddings(texts, embeddings, [chunk.metadata for chunk in chunks])
     return len(chunks)
 
 

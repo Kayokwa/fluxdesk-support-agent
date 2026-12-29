@@ -49,6 +49,54 @@ To run it the way a server does, in containers behind HTTPS, also set `SITE_ADDR
 docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build --wait
 ```
 
+## Put it on a server
+
+One DigitalOcean server, about $14.40 a month with weekly backups. It is charged until it is deleted, even when switched off. Mail still goes to the server's own Mailpit, not to real customers.
+
+You need your own copy of this repo on GitHub, public so the server can read it, [Terraform](https://developer.hashicorp.com/terraform/install), an SSH key, a name for the site, and a DigitalOcean token that may change only droplets, firewalls, SSH keys and domains.
+
+**1. Turn on the checks.** In the repo's settings on GitHub, under Secrets and variables → Actions, add the secrets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `LANGSMITH_API_KEY`. Use separate keys with a spending limit. If you log in to LangSmith at an `eu.` or `aws.` address, also add the variable `LANGSMITH_ENDPOINT`. Then release:
+
+```bash
+git push origin HEAD:deploy
+```
+
+GitHub runs the tests, then the evals in the server's containers. If both pass, it moves the `live` branch to that commit. Each release costs a little over a dollar.
+
+**2. Create the server.** Put your values in `infra/terraform.tfvars`, which git ignores:
+
+```hcl
+site_address = "support.example.com"
+my_ip        = "203.0.113.7"   # curl -4 ifconfig.me
+repo         = "https://github.com/you/fluxdesk-support-agent"
+```
+
+```bash
+cd infra
+export DIGITALOCEAN_TOKEN=...
+terraform init
+terraform plan     # read what it will create
+terraform apply
+```
+
+Where you bought the domain, add three NS records for `support`: `ns1.digitalocean.com`, `ns2.digitalocean.com` and `ns3.digitalocean.com`.
+
+**3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD` and `REVIEW_PASSWORD` set. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:
+
+```bash
+scp server.env fluxdesk@SERVER_IP:app/.env
+```
+
+It starts within a minute. Follow it with `ssh fluxdesk@SERVER_IP journalctl -fu fluxdesk-update`.
+
+**From then on,** every push to `deploy` that passes the checks is running a minute or two later. The site is away for about 8 seconds each time.
+
+- **Go back to an older version:** `git revert` the change and push to `deploy`.
+- **Changed `app/.env` on the server:** `rm app/.git/running`, and it starts again with the new values.
+- **Try a version again that didn't start:** `rm app/.git/failed`.
+- **Your own address changed, so SSH is refused:** update `my_ip` and run `terraform apply`.
+- **Delete everything, database included:** remove the `lifecycle` block in `infra/main.tf`, then `terraform destroy`.
+
 ## Environment variables
 
 All live in `.env`, which git ignores. `.env.example` lists them with empty values.
@@ -91,6 +139,8 @@ docker-compose.yml       local Postgres + pgvector and Mailpit
 docker-compose.server.yml  added on a server: the app, loading the docs, and Caddy for HTTPS
 Dockerfile, .dockerignore  the app's container; only listed files go in
 Caddyfile                HTTPS, security headers, a size limit on requests
+infra/                   Terraform for the server, its first-start file, and update.sh, which it runs every minute
+.github/workflows/release.yml  tests, then evals, then moves the live branch
 docs/                    this file and decisions.md
 ```
 

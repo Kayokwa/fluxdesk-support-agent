@@ -1,0 +1,71 @@
+name: Release
+on:
+  push:
+    branches: [deploy]
+
+# One release at a time, so an older one can't finish last.
+concurrency: release
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.11.x
+      - run: docker compose up --detach --wait
+      - run: uv run --locked pytest -q
+
+  evals:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the settings
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          # Only for accounts at eu. or aws.smith.langchain.com
+          LANGSMITH_ENDPOINT: ${{ vars.LANGSMITH_ENDPOINT }}
+        run: |
+          cat > .env <<END
+          ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY
+          OPENAI_API_KEY=$OPENAI_API_KEY
+          LANGSMITH_API_KEY=$LANGSMITH_API_KEY
+          ${LANGSMITH_ENDPOINT:+LANGSMITH_ENDPOINT=$LANGSMITH_ENDPOINT}
+          SITE_ADDRESS=localhost
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          REVIEW_PASSWORD=$(openssl rand -hex 16)
+          END
+      - name: Start the same containers as the server
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.server.yml
+          up --detach --build --wait
+      - name: Score the agent
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.server.yml
+          exec -T app python -m fluxdesk_support_agent.evals tune
+
+  release:
+    needs: evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Let the server have this version
+        run: git push origin "$GITHUB_SHA:refs/heads/live"

@@ -1,0 +1,48 @@
+#cloud-config
+# The new server runs this once, on its first start.
+package_update: true
+package_upgrade: true
+packages: [docker.io, docker-compose-v2, docker-buildx, git]
+
+groups: [docker]
+users:
+  - name: fluxdesk
+    groups: [docker]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+disable_root: true
+ssh_pwauth: false
+
+write_files:
+  # Ubuntu installs security updates by itself; some need a restart.
+  - path: /etc/apt/apt.conf.d/60reboot
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+
+  - path: /etc/systemd/system/fluxdesk-update.service
+    content: |
+      [Unit]
+      After=docker.service network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      User=fluxdesk
+      WorkingDirectory=/home/fluxdesk
+      ExecStartPre=/bin/sh -c '[ -d app ] || git clone --branch live ${repo} app'
+      ExecStart=/home/fluxdesk/app/infra/update.sh
+
+  - path: /etc/systemd/system/fluxdesk-update.timer
+    content: |
+      [Timer]
+      OnBootSec=1min
+      OnUnitInactiveSec=1min
+
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  - systemctl enable --now docker fluxdesk-update.timer

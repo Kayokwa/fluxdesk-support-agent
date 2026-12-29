@@ -1,0 +1,28 @@
+variable "site_address" {
+  description = "The site's name, such as support.example.com"
+  type        = string
+}
+
+variable "my_ip" {
+  description = "Your public IPv4 address, the only one let in by SSH"
+  type        = string
+
+  validation {
+    condition = (
+      can(cidrhost("${var.my_ip}/32", 0)) &&
+      var.my_ip != "0.0.0.0"
+    )
+    error_message = "Give one IPv4 address, such as 203.0.113.7."
+  }
+}
+
+variable "repo" {
+  description = "Your copy of the code; the server runs its live branch"
+  type        = string
+  default     = "https://github.com/Kayokwa/fluxdesk-support-agent"
+}
+
+variable "ssh_public_key_file" {
+  type    = string
+  default = "~/.ssh/id_ed25519.pub"
+}

@@ -1,7 +1,6 @@
 # Added on top of docker-compose.yml on the server.
 x-agent: &agent
-  build: .
-  image: fluxdesk-support-agent
+  image: fluxdesk-support-agent:${VERSION:-latest}
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://fluxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/fluxdesk
@@ -16,6 +15,7 @@ services:
 
   load-docs:
     <<: *agent
+    pull_policy: never  # it uses the image that app builds
     command: python -m fluxdesk_support_agent.knowledge
     depends_on:
       postgres:
@@ -23,6 +23,7 @@ services:
 
   app:
     <<: *agent
+    build: .
     restart: unless-stopped
     depends_on:
       load-docs:
@@ -42,10 +43,18 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
+    labels:
+      # A new version restarts Caddy, which is how it reads a new Caddyfile.
+      version: ${VERSION:-latest}
+    healthcheck:
+      # Its admin page answers only if the Caddyfile is valid.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
     depends_on:
       app:
         condition: service_healthy
