@@ -3,6 +3,7 @@ import smtplib
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from email.utils import parseaddr
+from hashlib import sha256
 
 from fluxdesk_support_agent.schemas import Ticket
 
@@ -10,6 +11,8 @@ from fluxdesk_support_agent.schemas import Ticket
 SMTP_SERVER = (os.environ.get("SMTP_HOST", "127.0.0.1"), 1025)  # Mailpit
 SUPPORT_ADDRESS = "support@fluxdesk.example"
 MAX_BODY = 20_000
+MAX_SUBJECT = 300
+MAX_ADDRESS = 320
 
 
 class UnreadableEmail(ValueError):
@@ -25,13 +28,16 @@ def ticket_from_email(raw: bytes) -> Ticket:
     body_part = message.get_body(preferencelist=("plain",))
     if not message_id or not sender or body_part is None:
         raise UnreadableEmail("email needs a Message-ID, a From address and a plain-text body")
+    if len(sender) > MAX_ADDRESS:
+        raise UnreadableEmail("the From address is too long")
 
     return Ticket(
-        id=message_id.strip("<>"),
+        # Hashed: a Message-ID can hold an address, and ours ends up in public issue titles and logs.
+        id=sha256(message_id.strip("<>").encode()).hexdigest()[:16],
         channel="email",
         sender=sender,
         # One line: an encoded subject can hide a line break, and a reply with one can't be sent.
-        subject=" ".join(message.get("Subject", "").split()),
+        subject=" ".join(message.get("Subject", "").split())[:MAX_SUBJECT],
         # shortcut: anything past this is cut, so one email can't run up a large bill. Raise it for long emails.
         body=body_part.get_content().strip()[:MAX_BODY],
     )

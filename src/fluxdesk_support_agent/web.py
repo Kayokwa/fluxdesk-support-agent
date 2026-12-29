@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from secrets import compare_digest
+from traceback import format_tb
 from typing import Annotated, Literal
 
 import psycopg
@@ -31,7 +32,7 @@ pages = Jinja2Templates(Path(__file__).parent / "templates")
 # customer is the address to reply to, erased when the ticket is finished.
 TABLE = """
 CREATE TABLE IF NOT EXISTS tickets (
-    id varchar(998) PRIMARY KEY,
+    id text PRIMARY KEY,
     customer text,
     ticket jsonb NOT NULL,
     received timestamptz NOT NULL DEFAULT now()
@@ -146,12 +147,18 @@ def work_on(ticket_id: str, review: Review | None = None) -> bool:
     return True
 
 
+def log_failure(ticket_id: str, error: Exception) -> None:
+    # Without the message: a refused email's error names the customer.
+    where = "".join(format_tb(error.__traceback__))
+    log.error("%r stopped: %s\n%s", ticket_id, type(error).__name__, where)
+
+
 def in_background(ticket_id: str) -> None:
     try:
         work_on(ticket_id)
-    except Exception:
+    except Exception as error:
         # The ticket keeps its last checkpoint, and the page offers to try again.
-        log.exception("stopped: %r", ticket_id)
+        log_failure(ticket_id, error)
 
 
 # Rows that are locked are being worked on right now.
@@ -188,9 +195,9 @@ def review(
     answer = Review(approved=action == "send", reply=reply)
     try:
         used = work_on(ticket_id, answer)
-    except OSError:
+    except OSError as error:
         # The approval is saved, so trying again sends this same reply.
-        log.exception("not sent: %r", ticket_id)
+        log_failure(ticket_id, error)
         used = True
     if not used:
         raise HTTPException(409, "Someone has already answered this ticket.")

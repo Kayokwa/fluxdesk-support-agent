@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from fluxdesk_support_agent import graph as g
 from fluxdesk_support_agent import web
+from fluxdesk_support_agent.channels.email import ticket_from_email
 from fluxdesk_support_agent.cli import CHECKPOINT_DB
 from fluxdesk_support_agent.schemas import Classification
 
@@ -26,6 +27,9 @@ def email(message_id: str = "<m1@coastline.example>", body: str = f"Card {CARD},
     message["Message-ID"], message["From"], message["Subject"] = message_id, f"Tom <{ADDRESS}>", subject
     message.set_content(body)
     return bytes(message)
+
+
+TICKET_ID = ticket_from_email(email()).id
 
 
 class Office:
@@ -90,7 +94,7 @@ def deliver_and_wait(client, raw: bytes = email()) -> None:
     until(lambda: "Send reply" in client.get("/").text)
 
 
-def answer(client, action="send", reply="Edited", ticket_id="m1@coastline.example", **kwargs):
+def answer(client, action="send", reply="Edited", ticket_id=TICKET_ID, **kwargs):
     return client.post("/review", data={"ticket_id": ticket_id, "action": action, "reply": reply}, follow_redirects=False, **kwargs)
 
 
@@ -176,15 +180,23 @@ def test_a_failed_send_keeps_the_approved_reply_for_another_try(client, office) 
     assert answer(client, reply="Approved").status_code == 303
     assert "Try again" in client.get("/").text
     assert answer(client, reply="Something else").status_code == 409
-    client.post("/retry", data={"ticket_id": "m1@coastline.example"})
+    client.post("/retry", data={"ticket_id": TICKET_ID})
     until(lambda: office.sent == [(ADDRESS, "Approved")])
+
+
+def test_the_log_names_the_error_but_never_the_customer(client, office, caplog) -> None:
+    deliver_and_wait(client)
+    office.send_errors = [smtplib.SMTPRecipientsRefused({ADDRESS: (550, b"no such user")})]
+    answer(client)
+    assert "SMTPRecipientsRefused" in caplog.text and "in send" in caplog.text
+    assert ADDRESS not in caplog.text
 
 
 def test_a_failed_draft_is_shown_and_can_be_tried_again(client, office) -> None:
     office.draft_errors = [RuntimeError("overloaded")]
     client.post("/emails", content=email())
     until(lambda: "Try again" in client.get("/").text and office.drafts == 1)
-    client.post("/retry", data={"ticket_id": "m1@coastline.example"})
+    client.post("/retry", data={"ticket_id": TICKET_ID})
     until(lambda: "Send reply" in client.get("/").text)
 
 
@@ -193,7 +205,7 @@ def test_retrying_while_it_is_being_drafted_does_not_draft_twice(client, office)
     client.post("/emails", content=email())
     assert office.drafting.wait(5)
     assert "Working on it" in client.get("/").text
-    client.post("/retry", data={"ticket_id": "m1@coastline.example"})
+    client.post("/retry", data={"ticket_id": TICKET_ID})
     office.may_finish.set()
     until(lambda: "Send reply" in client.get("/").text)
     time.sleep(0.2)
@@ -224,7 +236,7 @@ def test_the_address_is_forgotten_once_answered_and_the_card_is_never_saved(clie
 
 @pytest.mark.parametrize(
     "raw",
-    [b"", b"not an email", email(body=""), email(message_id=f"<{'x' * 9000}@a.example>"), email(body="a\0b"),
+    [b"", b"not an email", email(body=""), email(body="a\0b"),
      b"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=nope\n\nhi"],
 )
 def test_an_email_we_cannot_read_is_refused(client, office, raw) -> None:

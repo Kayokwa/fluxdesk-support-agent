@@ -141,11 +141,11 @@ One table, `tickets`, does three jobs:
 - **It is the lock.** `SELECT ... FOR UPDATE` on the ticket's row, held while the graph runs. A second reviewer waits, then is told that someone has already answered. If the app dies, Postgres lets go of the lock by itself.
 - **It is the to-do list after a restart.** On start, every open ticket carries on from its last checkpoint. Tested with real drafts: a restart with four half-written still sent each reply once.
 
-A step that fails is logged and the ticket shows "Try again". Four tickets run at once, which also caps how fast money can be spent.
+A ticket's ID is a hash of the email's Message-ID, which can contain an address: the ID appears in public issue titles and in logs. A step that fails is logged by type and place, without the error's text, because a refused email's error names the customer. The ticket then shows "Try again". Four tickets run at once, which also caps how fast money can be spent.
 
 ## 2026-12-28 · One password for the page, checked by the app
 
-HTTP Basic login over HTTPS, no accounts. The app won't start with a password under 16 characters. Browsers resend that password by themselves, so another site could submit the Send form for a logged-in reviewer; a customer even knows their ticket's ID. Every POST therefore refuses a browser request that didn't come from our own page (`Sec-Fetch-Site`).
+HTTP Basic login over HTTPS, no accounts. The app won't start with a password under 16 characters. Browsers resend that password by themselves, so another site could submit the Send form for a logged-in reviewer; a customer could even work out their ticket's ID. Every POST therefore refuses a browser request that didn't come from our own page (`Sec-Fetch-Site`).
 
 Known limits: nobody is named in the record of who approved a reply, and the mail provider that posts to `/emails` would hold the same password as the reviewers. A real client needs separate logins.
 
