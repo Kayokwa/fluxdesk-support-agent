@@ -13,6 +13,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [1. LangChain](https://youtu.be/S93xv80hQ4U) | sorts a ticket, searches the docs, drafts a reply with sources | `ep1-langchain` |
 | [2. LangGraph](https://youtu.be/rdMYk5oqY3Q) | sends replies, waits for a person, carries on after a crash | `ep2-langgraph` |
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
+| 4. Docker, GitHub Actions and Terraform | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
 
 ## Set it up
 
@@ -21,7 +22,7 @@ You need:
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs Python for you
 - [Docker](https://docs.docker.com/get-started/get-docker/), open and running
 - an [Anthropic API key](https://platform.claude.com) and an [OpenAI API key](https://platform.openai.com), both with some credit. OpenAI is only used to search the docs
-- for Episode 3, a [LangSmith](https://smith.langchain.com) API key
+- from Episode 3, a [LangSmith](https://smith.langchain.com) API key
 
 It was built on a Mac. On Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install); we haven't tested it on Windows itself.
 
@@ -90,7 +91,46 @@ for i in {1..20}; do
 done | grep -c "send_reply: sent"
 ```
 
+**Episode 4, on your computer:** the agent gets a web page where a person reads each draft and sends it. Make a password with `openssl rand -hex 16`, and put it in `.env` as `REVIEW_PASSWORD=`. Then start the page:
+
+```bash
+git checkout ep4-deploy
+docker compose up -d --wait
+uv run --env-file .env uvicorn fluxdesk_support_agent.web:app
+```
+
+Open http://localhost:8000 and log in with any username and that password. In a second terminal, send it an email. It asks for the same password:
+
+```bash
+printf 'Message-ID: <1@test>\nFrom: tom@coastline.example\nSubject: Charged twice\n\nI was charged twice!\n' |
+  curl -u reviewer -H 'Content-Type: message/rfc822' --data-binary @- http://localhost:8000/emails
+```
+
+Reload the page after about half a minute, and the draft is waiting for you. Change the `1` in `<1@test>` to send another: the same email is only answered once.
+
+**The update that gets blocked.** `cheaper-model` changes one line, the model that writes the replies. Its tests pass, but the evals should end with `BLOCKED` and the score that was too low:
+
+```bash
+git checkout cheaper-model
+uv run pytest -q
+uv run --env-file .env python -m fluxdesk_support_agent.evals tune
+```
+
 **Your results won't match ours exactly.** A model can answer differently each time. Look for the same pattern, not the same number.
+
+## Put it online
+
+This is the rest of Episode 4: a server with HTTPS, and a check on every update. When you push to the `deploy` branch, GitHub runs the tests and the evals. Your server only fetches a version that passed both.
+
+You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, [Terraform](https://developer.hashicorp.com/terraform/install), and your own public copy of this repo. Follow [Put it on a server](docs/onboarding.md#put-it-on-a-server), step by step.
+
+**What it costs:**
+
+- The server is about $14.40 a month. It's charged until you delete it, even when it's switched off.
+- Every push to `deploy` runs the evals, a little over a dollar each time.
+- LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 75. After the limit you still get the scores, but the new runs don't show up in LangSmith.
+
+**It isn't ready for real customers.** Replies go to a test mailbox on the server, and we haven't attacked the agent yet. That's Episode 5.
 
 ## File bugs in your own repo
 
@@ -112,6 +152,8 @@ Everything else works without this. A ticket that needs it stops and tells you s
 | `Id column, langchain_id, does not exist` | The docs aren't loaded yet. Do step 4 |
 | `set GITHUB_TOKEN in .env to file bugs` | See "File bugs in your own repo" |
 | `already finished; add --restart to run it again` | Add `--restart` to the end of the command |
+| `set REVIEW_PASSWORD in .env, 16 characters or more` | Make one with `openssl rand -hex 16` and add that line to `.env` |
+| `address already in use` and `8000` | Another program uses that port. Add `--port 8001` to the `uvicorn` command, and use 8001 in the addresses |
 | `403 Forbidden` from LangSmith | If you log in at an `eu.` or `aws.` address, set `LANGSMITH_ENDPOINT` as `.env.example` shows |
 | `failed runs:` above 0 after an eval | Your account may limit how much you can send at once. Lower `max_concurrency` in `evals.py` |
 
