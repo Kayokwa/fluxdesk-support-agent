@@ -19,7 +19,14 @@ variable "my_ip" {
 variable "repo" {
   description = "Your copy of the code; the server runs its live branch"
   type        = string
-  default     = "https://github.com/Kayokwa/fluxdesk-support-agent"
+
+  # No default: whoever controls this repo controls the server.
+  validation {
+    condition = can(regex(
+      "^https://github\\.com/[\\w-]+/[\\w.-]+$", var.repo
+    ))
+    error_message = "Give it as https://github.com/you/your-repo."
+  }
 }
 
 variable "ssh_public_key_file" {
