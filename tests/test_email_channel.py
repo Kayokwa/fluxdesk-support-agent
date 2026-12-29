@@ -2,6 +2,7 @@ import pytest
 
 from fluxdesk_support_agent.channels import email
 from fluxdesk_support_agent.channels.email import UnreadableEmail, ticket_from_email
+from fluxdesk_support_agent.models import redact
 
 MULTIPART = b"""\
 Message-ID: <abc123@brightline.example>
@@ -64,7 +65,7 @@ def test_a_line_break_hidden_in_the_subject_does_not_stop_the_reply(monkeypatch)
 
 def test_a_very_long_email_is_cut() -> None:
     raw = b"Message-ID: <a@b>\nFrom: a@b.example\n\n" + b"word " * 100_000
-    assert len(ticket_from_email(raw).body) == email.MAX_BODY
+    assert email.MAX_BODY - 10 < len(ticket_from_email(raw).body) <= email.MAX_BODY
 
 
 def test_the_ticket_id_is_the_same_every_time_and_does_not_show_the_message_id() -> None:
@@ -76,6 +77,15 @@ def test_the_ticket_id_is_the_same_every_time_and_does_not_show_the_message_id()
 
 def test_no_part_of_an_email_reaches_the_model_uncut() -> None:
     raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: " + b"word " * 10_000 + b"\n\nhello\n"
-    assert len(ticket_from_email(raw).subject) == email.MAX_SUBJECT
+    assert email.MAX_SUBJECT - 10 < len(ticket_from_email(raw).subject) <= email.MAX_SUBJECT
     with pytest.raises(UnreadableEmail):
         ticket_from_email(b"Message-ID: <a@b>\nFrom: " + b"a" * 400 + b"@b.example\n\nhello\n")
+
+
+@pytest.mark.parametrize("secret", ["4242 4242 4242 4242", "4242-4242-4242-4242", "4242\u00a04242\u20134242\n4242", "4242424242424242", "tom.harris@coastline.example"])
+def test_cutting_through_a_card_or_address_never_leaves_a_piece_of_it(secret) -> None:
+    text = f"Please help {secret} thanks for looking into this for me"
+    for limit in range(12, len(text)):
+        left = redact(email.shorten(text, limit))
+        assert left.startswith("Please help"[: len(left)])
+        assert "42" not in left and "tom" not in left and "coast" not in left

@@ -13,10 +13,23 @@ SUPPORT_ADDRESS = "support@fluxdesk.example"
 MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_ADDRESS = 320
+DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015"  # the ones a card number may use
 
 
 class UnreadableEmail(ValueError):
     pass
+
+
+def shorten(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    # Half an address or card number isn't recognised, so it would never be redacted: drop
+    # the last word, then any digit groups before it.
+    kept = text[:limit].rstrip()
+    end = len(kept) - len(kept.split()[-1])
+    while end and (kept[end - 1].isdigit() or kept[end - 1].isspace() or kept[end - 1] in DASHES):
+        end -= 1
+    return kept[:end]
 
 
 def ticket_from_email(raw: bytes) -> Ticket:
@@ -37,9 +50,9 @@ def ticket_from_email(raw: bytes) -> Ticket:
         channel="email",
         sender=sender,
         # One line: an encoded subject can hide a line break, and a reply with one can't be sent.
-        subject=" ".join(message.get("Subject", "").split())[:MAX_SUBJECT],
+        subject=shorten(" ".join(message.get("Subject", "").split()), MAX_SUBJECT),
         # shortcut: anything past this is cut, so one email can't run up a large bill. Raise it for long emails.
-        body=body_part.get_content().strip()[:MAX_BODY],
+        body=shorten(body_part.get_content().strip(), MAX_BODY),
     )
 
 
