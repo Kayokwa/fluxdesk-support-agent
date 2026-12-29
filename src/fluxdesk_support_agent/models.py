@@ -9,7 +9,7 @@ from fluxdesk_support_agent.schemas import Ticket
 
 # To swap provider, change the string ("openai:gpt-…", "google_genai:gemini-…") and the Claude-only settings below.
 CLASSIFIER_MODEL = "anthropic:claude-haiku-5-5"
-DRAFTER_MODEL = "anthropic:claude-sonnet-5-5"
+DRAFTER_MODEL = "anthropic:claude-haiku-5-5"
 
 
 def classifier_model() -> BaseChatModel:
