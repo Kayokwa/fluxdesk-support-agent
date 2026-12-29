@@ -53,9 +53,13 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.server.yml
           up --detach --build --wait
       - name: Score the agent
+        # Logs of a public repo are public, so leave out the account's link.
+        # This shell also fails when the evals do, not only when sed does.
+        shell: bash
         run: >
           docker compose -f docker-compose.yml -f docker-compose.server.yml
           exec -T app python -m fluxdesk_support_agent.evals tune
+          2>&1 | sed -E 's#https://[a-z.]*smith[.]langchain[.]com/o/[^ ]*#(link hidden)#g'
 
   release:
     needs: evals
