@@ -171,7 +171,7 @@ One server is enough to teach with. A real client needs two behind a load balanc
 
 ## 2026-12-28 · The server fetches its updates
 
-A push to `deploy` runs the tests and the evals. If they pass, GitHub moves `live` to that commit, and the server, which looks every minute, starts it. GitHub holds no key to the server, and SSH is open to one address. The job that can write to the repo runs none of our code or packages. The run logs are public, so the link to our LangSmith account is cut out of them. Anyone who can push to `live` can run code on the server, so a team needs a branch rule on it.
+A push to `deploy` runs the tests and the evals. If they pass, GitHub moves `live` to that commit, and the server, which looks every minute, starts it. GitHub holds no key to the server, and SSH is open to one address. The job that can write to the repo runs none of our code or packages. The run logs are public, so the link to our LangSmith account is cut out of them. The evals run without Caddy, because GitHub's machine once had port 443 in use and the run failed before scoring anything; its settings file is checked without opening a port. Anyone who can push to `live` can run code on the server, so a team needs a branch rule on it.
 
 `update.sh` builds the image and loads the docs while the old version still answers, then switches. If the new version isn't healthy it goes back, prints the last log lines, and leaves that version alone. A build or docs failure is tried again the next minute, since it's usually the network. Images are named after their commit, so going back needs no build.
 

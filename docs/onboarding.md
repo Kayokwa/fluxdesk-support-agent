@@ -61,7 +61,7 @@ You need your own copy of this repo on GitHub, public so the server can read it,
 git push origin HEAD:deploy
 ```
 
-GitHub runs the tests, then the evals in the server's containers. If both pass, it moves the `live` branch to that commit. Each release costs a little over a dollar.
+GitHub runs the tests, then the evals in the same agent container as the server. If both pass, it moves the `live` branch to that commit. Each release costs a little over a dollar.
 
 **2. Create the server.** Put your values in `infra/terraform.tfvars`, which git ignores:
 

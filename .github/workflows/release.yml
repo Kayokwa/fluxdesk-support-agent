@@ -48,10 +48,16 @@ jobs:
           POSTGRES_PASSWORD=$(openssl rand -hex 16)
           REVIEW_PASSWORD=$(openssl rand -hex 16)
           END
-      - name: Start the same containers as the server
+      # No web server: GitHub's machine may already be using its ports.
+      - name: Start the agent as the server does
         run: >
           docker compose -f docker-compose.yml -f docker-compose.server.yml
-          up --detach --build --wait
+          up --detach --build --wait app mailpit
+      - name: Check the web server's settings
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.server.yml
+          run --rm --no-deps caddy
+          caddy validate --config /etc/caddy/Caddyfile
       - name: Score the agent
         # Logs of a public repo are public, so leave out the account's link.
         # This shell also fails when the evals do, not only when sed does.
