@@ -43,7 +43,8 @@
   {% elif t.idle %}
   <form method="post" action="/retry">
     <input type="hidden" name="ticket_id" value="{{ t.id }}">
-    <p class="warning">Stopped before this step: {{ t.next }}</p>
+    <p class="warning">Stopped before this step: {{ t.next }}
+      {%- if t.next == "send_reply" %}. The reply may already have gone out, so check before you try again.{% endif %}</p>
     <button class="primary">Try again</button>
   </form>
   {% else %}

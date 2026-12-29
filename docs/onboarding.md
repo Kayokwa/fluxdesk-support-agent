@@ -30,7 +30,7 @@ Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the sta
 
 ## Run the review page
 
-Set `REVIEW_PASSWORD` in `.env`, then:
+Set `REVIEW_PASSWORD` in `.env` to what `openssl rand -hex 16` prints, then:
 
 ```bash
 uv run --env-file .env uvicorn fluxdesk_support_agent.web:app
@@ -53,12 +53,12 @@ docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build 
 
 One DigitalOcean server, about $14.40 a month with weekly backups. It is charged until it is deleted, even when switched off. Mail still goes to the server's own Mailpit, not to real customers.
 
-You need your own copy of this repo on GitHub, public so the server can read it, [Terraform](https://developer.hashicorp.com/terraform/install), an SSH key, a name for the site, and a DigitalOcean token that may change only droplets, firewalls, SSH keys and domains.
+You need your own copy of this repo on GitHub, public so the server can read it, [Terraform](https://developer.hashicorp.com/terraform/install), an SSH key, a name for the site, and a DigitalOcean token that may change only droplets, firewalls, SSH keys and domains. Creating a droplet also requires permission to read regions, sizes, actions, images, snapshots and VPCs.
 
-**1. Turn on the checks.** In the repo's settings on GitHub, under Secrets and variables → Actions, add the secrets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `LANGSMITH_API_KEY`. Use separate keys with a spending limit. If you log in to LangSmith at an `eu.` or `aws.` address, also add the variable `LANGSMITH_ENDPOINT`. Then release:
+**1. Turn on the checks.** In the repo's settings on GitHub, under Secrets and variables → Actions, add the secrets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `LANGSMITH_API_KEY`. Use separate keys with a spending limit. If your copy is a fork, also open its Actions tab and turn workflows on. If you log in to LangSmith at an `eu.` or `aws.` address, also add the variable `LANGSMITH_ENDPOINT`. Then release:
 
 ```bash
-git push origin HEAD:deploy
+git push origin HEAD:refs/heads/deploy
 ```
 
 GitHub runs the tests, then the evals in the same agent container as the server. If both pass, it moves the `live` branch to that commit. Each release costs a little over a dollar.
@@ -81,7 +81,7 @@ terraform apply
 
 Where you bought the domain, add three NS records for `support`: `ns1.digitalocean.com`, `ns2.digitalocean.com` and `ns3.digitalocean.com`.
 
-**3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD` and `REVIEW_PASSWORD` set. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:
+**3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD` and `REVIEW_PASSWORD` set. Make each password with `openssl rand -hex 16`: anyone can try to log in, as often as they like. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:
 
 ```bash
 scp server.env fluxdesk@SERVER_IP:app/.env
@@ -95,7 +95,7 @@ It starts within a minute. Follow it with `ssh fluxdesk@SERVER_IP journalctl -fu
 - **Changed `app/.env` on the server:** `rm app/.git/running`, and it starts again with the new values.
 - **Try a version again that didn't start:** `rm app/.git/failed`.
 - **Your own address changed, so SSH is refused:** update `my_ip` and run `terraform apply`.
-- **Delete everything, database included:** remove the `lifecycle` block in `infra/main.tf`, then `terraform destroy`.
+- **Delete everything, database included:** first delete the three NS records where you bought the domain. If they stay, someone else could claim that name on DigitalOcean and run their own site on it. Then remove the `lifecycle` block in `infra/main.tf` and run `terraform destroy`.
 
 ## Environment variables
 

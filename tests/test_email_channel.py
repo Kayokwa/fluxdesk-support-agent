@@ -2,7 +2,8 @@ import pytest
 
 from fluxdesk_support_agent.channels import email
 from fluxdesk_support_agent.channels.email import UnreadableEmail, ticket_from_email
-from fluxdesk_support_agent.models import redact
+from fluxdesk_support_agent.models import redact, redact_ticket
+from fluxdesk_support_agent.schemas import Ticket
 
 MULTIPART = b"""\
 Message-ID: <abc123@brightline.example>
@@ -43,11 +44,12 @@ def test_a_reply_goes_to_the_customer_with_the_same_id_every_time(monkeypatch) -
 
     class Server:
         def __init__(self, *args, **kwargs) -> None: ...
-        def __enter__(self):
-            return self
-        def __exit__(self, *args) -> None: ...
         def send_message(self, message) -> None:
             sent.append(message)
+        def quit(self) -> None:
+            # The email is already accepted here, so this must not count as a failed send.
+            raise email.smtplib.SMTPServerDisconnected("gone")
+        def close(self) -> None: ...
 
     monkeypatch.setattr(email.smtplib, "SMTP", Server)
     ticket = ticket_from_email(MULTIPART)
@@ -68,6 +70,21 @@ def test_a_very_long_email_is_cut() -> None:
     assert email.MAX_BODY - 10 < len(ticket_from_email(raw).body) <= email.MAX_BODY
 
 
+@pytest.mark.parametrize("header", [b"Subject: ", b"Content-Type: text/plain; x=", b"From: a@b.example, "])
+def test_an_email_with_a_huge_header_is_refused_without_reading_it(header) -> None:
+    raw = b"Message-ID: <a@b>\nFrom: a@b.example\n" + header + b"=?utf-8?q?a?=\n " * 60_000 + b"\n\nhello\n"
+    if header.startswith(b"From"):
+        raw = raw.replace(b"From: a@b.example\n", b"", 1)
+    with pytest.raises(UnreadableEmail, match="too long"):
+        ticket_from_email(raw)
+
+
+@pytest.mark.parametrize("address", ["tom@coastline.example", "jos\u00e9@coastline.example", "tom@b\u00fccher.example", '"tom harris"@coastline.example', "tom@intranet", "o'brien@coastline.example"])
+def test_the_senders_address_is_hidden_whatever_it_looks_like(address) -> None:
+    ticket = redact_ticket(Ticket(id="T", channel="email", sender=address, subject=f"From {address}", body=f"I am {address.upper()}."))
+    assert (ticket.sender, ticket.subject, ticket.body) == ("[REDACTED_EMAIL]", "From [REDACTED_EMAIL]", "I am [REDACTED_EMAIL].")
+
+
 def test_the_ticket_id_is_the_same_every_time_and_does_not_show_the_message_id() -> None:
     first, again = ticket_from_email(MULTIPART), ticket_from_email(MULTIPART)
     other = ticket_from_email(MULTIPART.replace(b"abc123", b"abc124"))
@@ -76,7 +93,7 @@ def test_the_ticket_id_is_the_same_every_time_and_does_not_show_the_message_id()
 
 
 def test_no_part_of_an_email_reaches_the_model_uncut() -> None:
-    raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: " + b"word " * 10_000 + b"\n\nhello\n"
+    raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: " + b"word " * 1_500 + b"\n\nhello\n"
     assert email.MAX_SUBJECT - 10 < len(ticket_from_email(raw).subject) <= email.MAX_SUBJECT
     with pytest.raises(UnreadableEmail):
         ticket_from_email(b"Message-ID: <a@b>\nFrom: " + b"a" * 400 + b"@b.example\n\nhello\n")

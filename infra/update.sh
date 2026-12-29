@@ -39,6 +39,7 @@ main() {
   prepare "$new"
   if switch_to "$new"; then
     echo "$new" > .git/running
+    docker builder prune --force --filter until=168h > /dev/null
     [ -z "$running" ] || remove_image "$running"
     exit 0
   fi

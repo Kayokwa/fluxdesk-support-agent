@@ -139,15 +139,15 @@ One table, `tickets`, does three jobs:
 
 - **It keeps the customer's address** while the ticket is open. A reply can wait for days, and checkpoints deliberately don't hold the address. It is erased when the ticket is finished; the row stays, so the same email delivered again is ignored.
 - **It is the lock.** `SELECT ... FOR UPDATE` on the ticket's row, held while the graph runs. A second reviewer waits, then is told that someone has already answered. If the app dies, Postgres lets go of the lock by itself.
-- **It is the to-do list after a restart.** On start, every open ticket carries on from its last checkpoint. Tested with real drafts: a restart with four half-written still sent each reply once.
+- **It is the to-do list after a restart.** On start, every open ticket carries on from its last checkpoint, except one that stopped while sending: the reply may already have gone out, so a person decides. Tested with real drafts: a restart with four half-written still sent each reply once.
 
-A ticket's ID is a hash of the email's Message-ID, which can contain an address: the ID appears in public issue titles and in logs. A step that fails is logged by type and place, without the error's text, because a refused email's error names the customer. The ticket then shows "Try again". Four tickets run at once, which also caps how fast money can be spent.
+A ticket's ID is a hash of the email's Message-ID, which can contain an address: the ID appears in public issue titles and in logs. A step that fails is logged by type and place, without the error's text, because a refused email's error names the customer. `send_reply` empties that error too, since LangGraph saves a step's error and LangSmith records it. The ticket then shows "Try again". Four tickets run at once, which also caps how fast money can be spent.
 
 ## 2026-12-28 · One password for the page, checked by the app
 
-HTTP Basic login over HTTPS, no accounts. The app won't start with a password under 16 characters. Browsers resend that password by themselves, so another site could submit the Send form for a logged-in reviewer; a customer could even work out their ticket's ID. Every POST therefore refuses a browser request that didn't come from our own page (`Sec-Fetch-Site`).
+HTTP Basic login over HTTPS, no accounts. The app won't start with a password under 16 characters. Browsers resend that password by themselves, so another site could submit the Send form for a logged-in reviewer; a customer could even work out their ticket's ID. Every POST therefore refuses a browser request that didn't come from our own page (`Sec-Fetch-Site`, or `Origin` in older browsers). The password is checked before the body is read, so a stranger can't fill the memory with uploads.
 
-Known limits: nobody is named in the record of who approved a reply, and the mail provider that posts to `/emails` would hold the same password as the reviewers. A real client needs separate logins.
+Known limits: nobody is named in the record of who approved a reply, and the mail provider that posts to `/emails` would hold the same password as the reviewers, and password guesses aren't limited. A real client needs separate logins.
 
 ## 2026-12-28 · The scores decide whether an update ships
 
@@ -182,3 +182,11 @@ Tested on an Ubuntu 24.04 container with 2 GB and one processor, running the rea
 ## 2026-12-28 · Embed the docs before deleting the old ones
 
 `ingest` used to empty the table and then call OpenAI. A failure in between left a running agent with no docs. It now embeds first.
+
+## 2026-12-29 · What the security review changed, and what it left
+
+- **The sender's exact address is hidden,** whatever it looks like. The email rule misses addresses such as `josé@example.com`. It still misses them when they belong to someone else and appear in the text.
+- **A header over 10,000 characters is refused,** because Python's parser slows down much faster than a header grows. An email with about a thousand parts, each with a long header, could still keep it busy for a minute or more. Limit the parts before a mail provider posts real email.
+- **The app may use half the server's memory,** and logs and old build files are limited, so neither can stop the database.
+- **Base images are pinned by version, not by digest.** GitHub's build and the server's can therefore differ slightly. A digest would close that gap, but security updates would then wait for someone to change it.
+- **The issues repo is set in the code.** The README tells viewers to use their own.

@@ -80,5 +80,7 @@ def redact(text: str) -> str:
 
 
 def redact_ticket(ticket: Ticket) -> Ticket:
-    fields = {name: redact(getattr(ticket, name)) for name in ("sender", "subject", "body")}
+    # The email rule misses some real addresses, such as josé@example.com, so hide the sender's exact one first.
+    address = re.compile(re.escape(ticket.sender), re.IGNORECASE)
+    fields = {name: redact(address.sub("[REDACTED_EMAIL]", getattr(ticket, name))) for name in ("sender", "subject", "body")}
     return ticket.model_copy(update=fields)

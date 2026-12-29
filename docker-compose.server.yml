@@ -1,5 +1,10 @@
 # Added on top of docker-compose.yml on the server.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
 x-agent: &agent
+  logging: *logging
   image: fluxdesk-support-agent:${VERSION:-latest}
   env_file: .env
   environment:
@@ -9,9 +14,11 @@ x-agent: &agent
 services:
   postgres:
     restart: unless-stopped
+    logging: *logging
 
   mailpit:
     restart: unless-stopped
+    logging: *logging
 
   load-docs:
     <<: *agent
@@ -25,6 +32,7 @@ services:
     <<: *agent
     build: .
     restart: unless-stopped
+    mem_limit: 1g  # half the server, so the database keeps running
     depends_on:
       load-docs:
         condition: service_completed_successfully
@@ -38,6 +46,7 @@ services:
   caddy:
     image: caddy:2.11.9
     restart: unless-stopped
+    logging: *logging
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
     ports:

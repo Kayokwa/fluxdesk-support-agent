@@ -99,7 +99,13 @@ def send_reply(
     state: SupportState, runtime: Runtime[Customer]
 ) -> None:
     reply = without_citations(state["draft"])
-    send_email(state["ticket"], runtime.context.email, reply)
+    try:
+        send_email(state["ticket"], runtime.context.email, reply)
+    except Exception as error:
+        # Errors are saved and traced, and this one's text can
+        # hold the customer's address: keep only its type.
+        error.args = ()
+        raise error from None
 
 
 def build_graph(

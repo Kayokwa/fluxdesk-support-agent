@@ -165,6 +165,20 @@ def test_checkpoints_never_hold_the_address_or_card_number(desk) -> None:
     assert ADDRESS not in saved and CARD not in saved
 
 
+def test_a_refused_email_leaves_no_address_in_checkpoints_or_traces(desk) -> None:
+    from langchain_core.tracers.context import collect_runs
+
+    refused = smtplib.SMTPRecipientsRefused({ADDRESS: (550, b"no such user")})
+    refused.__context__ = ValueError(ADDRESS)
+    desk.fail = {"send": [refused]}
+    with collect_runs() as traces, pytest.raises(smtplib.SMTPRecipientsRefused):
+        desk.start()
+    errors = [run.error for root in traces.traced_runs for run in (root, *root.child_runs) if run.error]
+    saved = repr(desk.saver.storage) + repr(desk.saver.writes) + repr(desk.saver.blobs)
+    assert "SMTPRecipientsRefused" in repr(errors) and "SMTPRecipientsRefused" in saved
+    assert ADDRESS not in repr(errors) + saved
+
+
 def test_saved_tickets_load_in_strict_mode(desk) -> None:
     from langgraph.checkpoint.serde import _msgpack
 

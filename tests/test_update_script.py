@@ -71,6 +71,7 @@ def test_starts_a_new_version_once_and_removes_the_old_image(server) -> None:
     second = server.release()
     code, calls = server.update()
     assert (code, started(calls), server.checked_out) == (0, [second], second)
+    assert any("builder prune" in call for call in calls)
     assert calls[-1].endswith(f"image rm fluxdesk-support-agent:{server.first}")
 
 

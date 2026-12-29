@@ -110,6 +110,27 @@ def test_nothing_opens_without_the_password(client, method, path) -> None:
         assert client.request(method, path).status_code == 401
 
 
+def test_a_stranger_is_refused_before_their_email_is_read(client) -> None:
+    client.auth = None
+    read, answers = [], []
+
+    # The test client reads the whole upload itself, so ask the app directly.
+    async def receive():
+        read.append(1)
+        return {"type": "http.request", "body": b"x", "more_body": False}
+
+    async def send(message) -> None:
+        answers.append(message)
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "https",
+        "path": "/emails", "raw_path": b"/emails", "root_path": "", "query_string": b"",
+        "headers": [(b"host", b"testserver"), (b"content-type", b"message/rfc822")],
+    }
+    client.portal.call(web.app, scope, receive, send)
+    assert answers[0]["status"] == 401 and read == []
+
+
 def test_the_api_description_is_not_public(client) -> None:
     assert [client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")] == [404] * 3
 
@@ -127,6 +148,14 @@ def test_another_site_cannot_press_send_for_a_logged_in_reviewer(client, office)
         assert answer(client, headers={"Sec-Fetch-Site": site}).status_code == 403
     assert office.sent == []
     assert answer(client, headers={"Sec-Fetch-Site": "same-origin"}).status_code == 303
+
+
+def test_an_older_browser_is_judged_by_its_origin(client, office) -> None:
+    deliver_and_wait(client)
+    for origin in ("https://evil.example", "null"):
+        assert answer(client, headers={"Origin": origin}).status_code == 403
+    assert office.sent == []
+    assert answer(client, headers={"Origin": "http://testserver"}).status_code == 303
 
 
 def test_an_email_waits_for_a_person_and_their_version_is_sent(client, office) -> None:
@@ -224,6 +253,20 @@ def test_a_restart_carries_on_with_unfinished_tickets(office) -> None:
     assert office.drafts == 2
 
 
+def test_a_restart_never_sends_a_reply_that_may_have_gone_out(office) -> None:
+    with TestClient(web.app) as client:
+        client.auth = LOGIN
+        deliver_and_wait(client)
+        office.send_errors = [smtplib.SMTPServerDisconnected("gone")]
+        answer(client, reply="Approved")
+    with TestClient(web.app) as client:
+        client.auth = LOGIN
+        time.sleep(0.3)
+        assert office.sent == [] and "may already have gone out" in client.get("/").text
+        client.post("/retry", data={"ticket_id": TICKET_ID})
+        until(lambda: office.sent == [(ADDRESS, "Approved")])
+
+
 def test_the_address_is_forgotten_once_answered_and_the_card_is_never_saved(client, office) -> None:
     deliver_and_wait(client)
     assert customers() == [ADDRESS]
@@ -237,7 +280,8 @@ def test_the_address_is_forgotten_once_answered_and_the_card_is_never_saved(clie
 @pytest.mark.parametrize(
     "raw",
     [b"", b"not an email", email(body=""), email(body="a\0b"),
-     b"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=nope\n\nhi"],
+     b"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=nope\n\nhi",
+     b"Message-ID: <a@b>\nFrom: " + b"(" * 2000 + b"a@b.example\n\nhi"],
 )
 def test_an_email_we_cannot_read_is_refused(client, office, raw) -> None:
     assert client.post("/emails", content=raw).status_code in (400, 422)

@@ -1,5 +1,6 @@
 import os
 import smtplib
+from contextlib import closing, suppress
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from email.utils import parseaddr
@@ -13,11 +14,20 @@ SUPPORT_ADDRESS = "support@fluxdesk.example"
 MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_ADDRESS = 320
+MAX_HEADER = 10_000
 DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015"  # the ones a card number may use
 
 
 class UnreadableEmail(ValueError):
     pass
+
+
+class ShortHeaders(policy.EmailPolicy):
+    def header_fetch_parse(self, name: str, value: str) -> str:
+        # Reading one huge header can take Python minutes.
+        if len(value) > MAX_HEADER:
+            raise UnreadableEmail(f"the {name} header is too long")
+        return super().header_fetch_parse(name, value)
 
 
 def shorten(text: str, limit: int) -> str:
@@ -33,13 +43,13 @@ def shorten(text: str, limit: int) -> str:
 
 
 def ticket_from_email(raw: bytes) -> Ticket:
-    message = message_from_bytes(raw, policy=policy.default)
+    message = message_from_bytes(raw, policy=ShortHeaders())
     assert isinstance(message, EmailMessage)
 
     message_id = message.get("Message-ID")
     _, sender = parseaddr(message.get("From", ""))
     body_part = message.get_body(preferencelist=("plain",))
-    if not message_id or not sender or body_part is None:
+    if not message_id or "@" not in sender or body_part is None:
         raise UnreadableEmail("email needs a Message-ID, a From address and a plain-text body")
     if len(sender) > MAX_ADDRESS:
         raise UnreadableEmail("the From address is too long")
@@ -65,5 +75,8 @@ def send_email(ticket: Ticket, to: str, body: str) -> None:
     name = ticket.id.replace("@", ".")
     message["Message-ID"] = f"<{name}.reply@fluxdesk.example>"
     message.set_content(body)
-    with smtplib.SMTP(*SMTP_SERVER, timeout=10) as server:
+    with closing(smtplib.SMTP(*SMTP_SERVER, timeout=10)) as server:
         server.send_message(message)
+        # It's sent. An error now would make us send it again.
+        with suppress(OSError):
+            server.quit()

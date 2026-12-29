@@ -1,16 +1,18 @@
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from secrets import compare_digest
 from traceback import format_tb
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import psycopg
-from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import Body, FastAPI, Form, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -18,6 +20,7 @@ from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
+from starlette.datastructures import Headers
 
 from fluxdesk_support_agent.agent import CITATION, unknown_citations
 from fluxdesk_support_agent.channels.email import ticket_from_email
@@ -39,18 +42,22 @@ CREATE TABLE IF NOT EXISTS tickets (
 )"""
 
 
-def login(
-    request: Request,
-    user: Annotated[HTTPBasicCredentials, Depends(HTTPBasic())],
-) -> None:
+def login(request: Request, user: HTTPBasicCredentials) -> None:
     password = os.environ["REVIEW_PASSWORD"]
     if not compare_digest(user.password.encode(), password.encode()):
         raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
     # Browsers resend the password by themselves, so another site
     # could press Send for a reviewer who is logged in.
-    source = request.headers.get("sec-fetch-site", "same-origin")
-    if request.method == "POST" and source != "same-origin":
+    if request.method == "POST" and not from_our_page(request.headers):
         raise HTTPException(403)
+
+
+def from_our_page(headers: Headers) -> bool:
+    if site := headers.get("sec-fetch-site"):
+        return site == "same-origin"
+    # Older browsers only send Origin, and curl sends neither.
+    origin = headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == headers.get("host")
 
 
 @asynccontextmanager
@@ -74,18 +81,33 @@ async def running(app: FastAPI) -> Iterator[None]:
         # At most four drafts at once.
         app.state.workers = ThreadPoolExecutor(4)
         for (ticket_id,) in unfinished:
-            app.state.workers.submit(in_background, ticket_id)
+            config = {"configurable": {"thread_id": ticket_id}}
+            # It may have gone out already, so a person decides.
+            if app.state.graph.get_state(config).next != ("send_reply",):
+                app.state.workers.submit(in_background, ticket_id)
         yield
         app.state.workers.shutdown(wait=False, cancel_futures=True)
 
 
 app = FastAPI(
     lifespan=running,
-    dependencies=[Depends(login)],
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
 )
+
+
+# Before anything is read: a stranger's 10 MB never reaches memory.
+@app.middleware("http")
+async def login_first(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    try:
+        login(request, await HTTPBasic()(request))
+    except HTTPException as refused:
+        return await http_exception_handler(request, refused)
+    return await call_next(request)
 
 
 @app.post("/emails", status_code=202)
@@ -102,7 +124,7 @@ def receive(raw: Annotated[bytes, Body(media_type="message/rfc822")]) -> None:
                     Jsonb(redact_ticket(ticket).model_dump()),
                 ],
             )
-    except (ValueError, LookupError, psycopg.DataError) as error:
+    except (ValueError, LookupError, RecursionError, psycopg.DataError) as error:
         raise HTTPException(400, "unreadable email") from error
     # The same email can be delivered twice.
     if new.rowcount:
