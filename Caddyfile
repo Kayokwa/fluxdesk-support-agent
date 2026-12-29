@@ -1,0 +1,12 @@
+{$SITE_ADDRESS} {
+	request_body {
+		max_size 10MB
+	}
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+	reverse_proxy app:8000
+}

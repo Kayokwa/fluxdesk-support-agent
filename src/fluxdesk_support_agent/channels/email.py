@@ -1,3 +1,4 @@
+import os
 import smtplib
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -6,8 +7,9 @@ from email.utils import parseaddr
 from fluxdesk_support_agent.schemas import Ticket
 
 
-SMTP_SERVER = ("127.0.0.1", 1025)  # Mailpit
+SMTP_SERVER = (os.environ.get("SMTP_HOST", "127.0.0.1"), 1025)  # Mailpit
 SUPPORT_ADDRESS = "support@fluxdesk.example"
+MAX_BODY = 20_000
 
 
 class UnreadableEmail(ValueError):
@@ -28,8 +30,10 @@ def ticket_from_email(raw: bytes) -> Ticket:
         id=message_id.strip("<>"),
         channel="email",
         sender=sender,
-        subject=message.get("Subject", ""),
-        body=body_part.get_content().strip(),
+        # One line: an encoded subject can hide a line break, and a reply with one can't be sent.
+        subject=" ".join(message.get("Subject", "").split()),
+        # shortcut: anything past this is cut, so one email can't run up a large bill. Raise it for long emails.
+        body=body_part.get_content().strip()[:MAX_BODY],
     )
 
 

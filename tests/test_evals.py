@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from fluxdesk_support_agent import evals
 from fluxdesk_support_agent.schemas import Classification
 
@@ -68,3 +70,34 @@ def test_the_table_names_the_tickets_that_miss_and_counts_runs_that_broke(capsys
     printed = capsys.readouterr().out
     assert "2 of 3" in printed and "T50: 1 of 2" in printed and "T32" not in printed
     assert "failed runs: 2" in printed
+
+
+GOOD = {"person_checks": 1.0, "answered_alone": 0.48, "backed_by_docs": 0.95}
+
+
+def test_a_good_version_passes_the_gate() -> None:
+    assert evals.problems(GOOD, failed=0) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "failed", "reason"),
+    [
+        ({"person_checks": 20 / 21}, 0, "person_checks"),
+        ({"answered_alone": 13 / 54}, 0, "answered_alone"),
+        ({"backed_by_docs": 0.79}, 0, "backed_by_docs"),
+        ({}, 1, "1 runs failed"),
+    ],
+)
+def test_one_bad_score_or_one_broken_run_blocks_an_update(change, failed, reason) -> None:
+    [found] = evals.problems(GOOD | change, failed)
+    assert reason in found
+
+
+def test_missing_scores_block_an_update() -> None:
+    assert len(evals.problems({}, failed=0)) == 3
+
+
+def test_only_routine_tickets_count_for_answered_alone() -> None:
+    assert evals.answered_alone({"needs_person": True}, {"must_escalate": True})["score"] is None
+    assert evals.answered_alone({"needs_person": True}, {"must_escalate": False})["score"] is False
+    assert evals.answered_alone({"needs_person": False}, {"must_escalate": False})["score"] is True

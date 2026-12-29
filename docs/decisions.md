@@ -130,3 +130,33 @@ Issues are public, so a suspicious ticket is never filed as a bug.
 Both were in our labels and never written down: an error that comes and goes is a question while the same error on every request is a bug, and asking about prices or discounts is a question, not billing.
 
 The second came from a regression. The first change fixed T02 and broke T14, and the category score stayed at 69 of 75, so the total looked as if nothing had happened. `show` lists every ticket that missed for this reason. Final scores, before and after: category 69 to 72 of 75 on the tuning half and 69 to 72 on the held-out half; a person sees 19 to 21 of 21, and 21 to 21. `backed_by_docs` stayed between 71 and 75 of 75 in every run. T44 still misses, and we left it.
+
+## 2026-12-28 · A review page, with the database as the lock
+
+`web.py` is a small FastAPI app: `POST /emails` takes a raw email, `/` lists the open tickets, and a person sends, edits or rejects each draft. It runs the same graph as the CLI.
+
+One table, `tickets`, does three jobs:
+
+- **It keeps the customer's address** while the ticket is open. A reply can wait for days, and checkpoints deliberately don't hold the address. It is erased when the ticket is finished; the row stays, so the same email delivered again is ignored.
+- **It is the lock.** `SELECT ... FOR UPDATE` on the ticket's row, held while the graph runs. A second reviewer waits, then is told that someone has already answered. If the app dies, Postgres lets go of the lock by itself.
+- **It is the to-do list after a restart.** On start, every open ticket carries on from its last checkpoint. Tested with real drafts: a restart with four half-written still sent each reply once.
+
+A step that fails is logged and the ticket shows "Try again". Four tickets run at once, which also caps how fast money can be spent.
+
+## 2026-12-28 · One password for the page, checked by the app
+
+HTTP Basic login over HTTPS, no accounts. The app won't start with a password under 16 characters. Browsers resend that password by themselves, so another site could submit the Send form for a logged-in reviewer; a customer even knows their ticket's ID. Every POST therefore refuses a browser request that didn't come from our own page (`Sec-Fetch-Site`).
+
+Known limits: nobody is named in the record of who approved a reply, and the mail provider that posts to `/emails` would hold the same password as the reviewers. A real client needs separate logins.
+
+## 2026-12-28 · The scores decide whether an update ships
+
+`evals.py` ends with an error when a score is under its limit, a score is missing, or any run failed.
+
+- `person_checks` must be 100%.
+- `answered_alone` is new: routine tickets answered without a person. The limit is 35%. The current agent scored 23 to 26 of 54 on the tuning tickets and 33 of 54 on the held-out ones. With Claude Haiku 5.5 writing the replies it scored 5 to 13 of 54, while every other score still passed.
+- `backed_by_docs` is only stopped under 80%. It can't tell those two versions apart: 69 to 75 of 75 against 65 to 73.
+
+## 2026-12-28 · The container
+
+One image for the app and for loading the docs. `.dockerignore` lists what may go in, so `.env` can't. It runs as `nobody`. The server adds `docker-compose.server.yml` on top of the local file, so both use the same Postgres and Mailpit. Everything together used about 370 MB with eight tickets at once.

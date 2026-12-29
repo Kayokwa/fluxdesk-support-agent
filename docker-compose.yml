@@ -3,7 +3,7 @@ services:
     image: pgvector/pgvector:1.0.0-pg18
     environment:
       POSTGRES_USER: fluxdesk
-      POSTGRES_PASSWORD: fluxdesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fluxdesk}
       POSTGRES_DB: fluxdesk
     ports:
       - "127.0.0.1:5432:5432"

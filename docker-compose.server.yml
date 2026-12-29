@@ -1,0 +1,54 @@
+# Added on top of docker-compose.yml on the server.
+x-agent: &agent
+  build: .
+  image: fluxdesk-support-agent
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://fluxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/fluxdesk
+    SMTP_HOST: mailpit
+
+services:
+  postgres:
+    restart: unless-stopped
+
+  mailpit:
+    restart: unless-stopped
+
+  load-docs:
+    <<: *agent
+    command: python -m fluxdesk_support_agent.knowledge
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *agent
+    restart: unless-stopped
+    depends_on:
+      load-docs:
+        condition: service_completed_successfully
+    healthcheck:
+      # It only listens once the database is ready.
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  certificates:

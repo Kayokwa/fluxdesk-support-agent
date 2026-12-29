@@ -1,0 +1,9 @@
+# Only these go into the image, so .env and its keys never can.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!src
+!data
+**/__pycache__

@@ -28,6 +28,27 @@ T01, a password reset, is answered and sent. T31, a double charge, stops and ask
 
 Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the stack and keeps the database; `docker compose down -v` also deletes it.
 
+## Run the review page
+
+Set `REVIEW_PASSWORD` in `.env`, then:
+
+```bash
+uv run --env-file .env uvicorn fluxdesk_support_agent.web:app
+```
+
+Open http://localhost:8000 and log in with any username and that password. To hand the agent an email, post the raw message:
+
+```bash
+printf 'Message-ID: <1@test>\nFrom: tom@coastline.example\nSubject: Charged twice\n\nI was charged twice!\n' |
+  curl -u reviewer -H 'Content-Type: message/rfc822' --data-binary @- http://localhost:8000/emails
+```
+
+To run it the way a server does, in containers behind HTTPS, also set `SITE_ADDRESS=localhost` and `POSTGRES_PASSWORD` in `.env`. Use a separate clone: an existing database keeps its old password.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build --wait
+```
+
 ## Environment variables
 
 All live in `.env`, which git ignores. `.env.example` lists them with empty values.
@@ -38,6 +59,10 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 | `OPENAI_API_KEY` | yes | embeddings only; platform.openai.com, needs a credit balance |
 | `GITHUB_TOKEN` | for bug tickets | fine-grained token for `Kayokwa/fluxdesk-issues` (or your own repo, set in `github.py`), with Issues: read and write |
 | `DATABASE_URL` | no | defaults to the compose Postgres |
+| `REVIEW_PASSWORD` | from Ep 4 | opens the review page and `/emails`; 16 characters or more |
+| `SITE_ADDRESS` | on a server | the name Caddy gets an HTTPS certificate for |
+| `POSTGRES_PASSWORD` | on a server | set it before the first start; locally it defaults to `fluxdesk` |
+| `SMTP_HOST` | no | the mail server; defaults to the local Mailpit |
 | `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
 | `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token; the evals need it even with tracing off |
 | `LANGSMITH_PROJECT` | from Ep 3 | groups this agent's traces; default `fluxdesk` |
@@ -56,11 +81,16 @@ src/fluxdesk_support_agent/
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
   graph.py               the workflow: classify → file bug → draft → human review → send
   github.py              files a bug as a GitHub issue, once per ticket
-  evals.py               scores the whole agent on the test tickets, in LangSmith
+  evals.py               scores the whole agent on the test tickets, in LangSmith; exits with an error if a score is too low
+  web.py                 the review page: takes emails in, one lock per ticket, a person sends or rejects
+  templates/inbox.html   that page
   cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
 tests/                   pytest; no API calls (`Desk` in test_graph.py runs the real graph with stand-ins)
 docker-compose.yml       local Postgres + pgvector and Mailpit
+docker-compose.server.yml  added on a server: the app, loading the docs, and Caddy for HTTPS
+Dockerfile, .dockerignore  the app's container; only listed files go in
+Caddyfile                HTTPS, security headers, a size limit on requests
 docs/                    this file and decisions.md
 ```
 
@@ -74,13 +104,15 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
 
+**The `tickets` table.** One row per email the web app received: the redacted ticket, and the customer's address until the ticket is finished.
+
 **Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the issue number and the draft. The customer's address isn't saved: it is passed in on every run as `Customer`.
 
 ## Common workflows
 
 - **Check the API keys:** `uv run -q --with anthropic --env-file .env python -c "import anthropic; print(anthropic.Anthropic().models.retrieve('claude-haiku-5-5').id)"`
 - **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
-- **Run the tests:** `uv run pytest -q`
+- **Run the tests:** `uv run pytest -q`. The web tests need Postgres (`docker compose up -d --wait`) and are skipped without it; they use their own database, `fluxdesk_test`.
 - **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
-- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about a minute, for a little over a dollar. It files no bugs and sends no email.
+- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about a minute, for a little over a dollar. It files no bugs and sends no email. It ends with `PASSED`, or `BLOCKED` and the reasons.
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`

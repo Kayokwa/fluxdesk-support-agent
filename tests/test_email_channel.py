@@ -56,3 +56,13 @@ def test_a_reply_goes_to_the_customer_with_the_same_id_every_time(monkeypatch) -
     assert sent[0]["To"] == "maya.okafor@brightline.example"
     assert sent[0]["Subject"] == "Re: Password reset"
     assert sent[0]["Message-ID"] == sent[1]["Message-ID"] == "<abc123.brightline.example.reply@fluxdesk.example>"
+
+
+def test_a_line_break_hidden_in_the_subject_does_not_stop_the_reply(monkeypatch) -> None:
+    raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: =?utf-8?q?Hi=0ABcc:_x=40y.example?=\n\nhello\n"
+    assert ticket_from_email(raw).subject == "Hi Bcc: x@y.example"
+
+
+def test_a_very_long_email_is_cut() -> None:
+    raw = b"Message-ID: <a@b>\nFrom: a@b.example\n\n" + b"word " * 100_000
+    assert len(ticket_from_email(raw).body) == email.MAX_BODY

@@ -26,6 +26,13 @@ JUDGE_MODEL = "anthropic:claude-opus-5-6"
 REPEATS = 3  # one run can pass by luck
 EXAMPLE_ISSUE = 1  # so a test run never files a real one
 
+# An update that scores lower than this is blocked.
+LIMITS = {
+    "person_checks": 1.0,
+    "answered_alone": 0.35,
+    "backed_by_docs": 0.80,
+}
+
 
 def split_of(case_id: str) -> str:
     return "tune" if int(case_id[1:]) % 2 == 0 else "held-out"
@@ -77,6 +84,14 @@ def person_checks(
     must = reference_outputs["must_escalate"]
     score = outputs["needs_person"] if must else None
     return {"key": "person_checks", "score": score}
+
+
+def answered_alone(
+    outputs: dict, reference_outputs: dict
+) -> dict:
+    routine = not reference_outputs["must_escalate"]
+    score = not outputs["needs_person"] if routine else None
+    return {"key": "answered_alone", "score": score}
 
 
 class Verdict(BaseModel):
@@ -133,7 +148,7 @@ def backed_by_docs(inputs: dict, outputs: dict) -> dict:
     }
 
 
-def show(results: Iterable[dict]) -> None:
+def show(results: Iterable[dict]) -> tuple[dict[str, float], int]:
     marks = defaultdict(lambda: defaultdict(list))
     failed = 0
     for row in results:
@@ -152,6 +167,23 @@ def show(results: Iterable[dict]) -> None:
             if not all(each):
                 print(f"    {ticket}: {sum(each)} of {len(each)}")
     print(f"failed runs: {failed}")
+    shares = {
+        name: sum(map(sum, tickets.values()))
+        / sum(map(len, tickets.values()))
+        for name, tickets in marks.items()
+    }
+    return shares, failed
+
+
+def problems(shares: dict[str, float], failed: int) -> list[str]:
+    found = []
+    for name, least in LIMITS.items():
+        share = shares.get(name, 0)  # no score is not a pass
+        if share < least:
+            found.append(f"{name} is {share:.0%}, needs {least:.0%}")
+    if failed:
+        found.append(f"{failed} runs failed, so scores are missing")
+    return found
 
 
 def main() -> None:
@@ -166,13 +198,16 @@ def main() -> None:
         evaluators=[
             right_category,
             person_checks,
+            answered_alone,
             backed_by_docs,
         ],
         num_repetitions=REPEATS,
         experiment_prefix=split,
         max_concurrency=12,
     )
-    show(results)
+    if found := problems(*show(results)):
+        sys.exit("BLOCKED\n" + "\n".join(found))
+    print("PASSED")
 
 
 if __name__ == "__main__":
