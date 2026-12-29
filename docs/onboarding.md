@@ -89,7 +89,7 @@ scp server.env fluxdesk@SERVER_IP:app/.env
 
 It starts within a minute. Follow it with `ssh fluxdesk@SERVER_IP journalctl -fu fluxdesk-update`.
 
-**From then on,** every push to `deploy` that passes the checks is running a minute or two later. The site is away for about 8 seconds each time.
+**From then on,** every push to `deploy` that passes the checks is running a minute or two later. The site is away for 10 to 20 seconds each time.
 
 - **Go back to an older version:** `git revert` the change and push to `deploy`.
 - **Changed `app/.env` on the server:** `rm app/.git/running`, and it starts again with the new values.

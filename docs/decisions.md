@@ -177,7 +177,7 @@ A push to `deploy` runs the tests and the evals. If they pass, GitHub moves `liv
 
 Going back doesn't undo a change to the database. A change to a table has to work with the version before it.
 
-Tested on an Ubuntu 24.04 container with 2 GB and one processor, running the real first-start file: a good update kept the site away for 8 seconds, a version that crashed for 24, a broken Caddyfile for 17.
+Tested on an Ubuntu 24.04 container with 2 GB and one processor, running the real first-start file: a good update kept the site away for 8 seconds, a version that crashed for 24, a broken Caddyfile for 17. On the real server, the first update kept it away for about 16.
 
 ## 2026-12-28 · Embed the docs before deleting the old ones
 
