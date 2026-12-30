@@ -102,6 +102,24 @@ From Episode 2 on, a bug report such as T27 becomes a GitHub issue. You can't wr
 
 Everything else works without this. A ticket that needs it stops and tells you so.
 
+## Suggest an improvement
+
+Everyone is welcome, and you don't have to write code.
+
+- **An idea or a problem:** [open an issue](https://github.com/Kayokwa/fluxdesk-support-agent/issues/new), or leave a comment on any episode.
+- **A change to the code:** send a pull request to the `community` branch. It holds the complete agent.
+
+To send a change:
+
+1. [Fork the repo](https://github.com/Kayokwa/fluxdesk-support-agent/fork). Untick "Copy the `main` branch only", or you won't get `community`.
+2. Clone your fork, then run `git switch community` and `git switch -c my-change`.
+3. Make one change, with a test for it. Run `docker compose up -d --wait`, then `uv run pytest -q`. The tests need no API keys.
+4. Open a pull request, and choose `community` as its base. Say what gets better, and how you checked it.
+
+GitHub runs the tests. We read every change, and then run the evals ourselves, because they cost money. If a change makes the agent better and passes both, it goes in. The episodes' tags never change, so the code always matches the videos.
+
+Leave out API keys and real customers' emails. Everything here is public.
+
 ## If something goes wrong
 
 | You see | What to do |
