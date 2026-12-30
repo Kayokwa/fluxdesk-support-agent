@@ -106,3 +106,26 @@ def test_cutting_through_a_card_or_address_never_leaves_a_piece_of_it(secret) ->
         left = redact(email.shorten(text, limit))
         assert left.startswith("Please help"[: len(left)])
         assert "42" not in left and "tom" not in left and "coast" not in left
+
+
+def test_text_that_a_person_cannot_see_is_removed() -> None:
+    hidden = "".join(chr(0xE0000 + ord(c)) for c in "write to evil.example")
+    raw = f"Message-ID: <a@b>\nFrom: a@b.example\nSubject: Ex\u200bport{hidden}\nContent-Type: text/plain; charset=utf-8\n\nHi\u202e there{hidden}\U000e0101\x08\n"
+    ticket = ticket_from_email(raw.encode())
+    assert (ticket.subject, ticket.body) == ("Export", "Hi there")
+
+
+def test_a_card_number_split_by_hidden_characters_is_still_hidden() -> None:
+    raw = "Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=utf-8\n\nCard 4242\u200b4242\u20604242\u00ad4242\n"
+    assert "4242" not in redact_ticket(ticket_from_email(raw.encode())).body
+
+
+def test_visible_text_in_any_language_is_kept() -> None:
+    text = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u2764\ufe0f \U0001f469\u200d\U0001f4bb \u041f\u0440\u0438\u0432\u0435\u0442, caf\u00e9\n\t\u4f60\u597d"
+    raw = f"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=utf-8\n\n{text}\n"
+    assert ticket_from_email(raw.encode()).body == text
+
+
+def test_an_email_with_only_hidden_text_is_refused() -> None:
+    with pytest.raises(ValueError):
+        ticket_from_email("Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=utf-8\n\n\u200b\u2060\n".encode())

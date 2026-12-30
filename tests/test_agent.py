@@ -170,7 +170,11 @@ def test_a_filed_bug_is_mentioned_to_the_drafter() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["fluxdesk-help.example", "https://app.fluxdesk.example@evil.example/x", "help@evil.example", "http://localhost/x", "\u0435vil.example"],
+    [
+        "fluxdesk-help.example", "https://app.fluxdesk.example@evil.example/x", "help@evil.example", "http://localhost/x", "\u0435vil.example",
+        "help@outlook.com", "fluxdesk-help@outlook.com", "help@fluxdesk.example", "192.0.2.7", "...evil.example",
+        "evil\u3002example", "evil\uff0eexample", "evil\uff61example", "evil\u200b.example", "evil\u200d.example", "evil\ufe0f.example",
+    ],
 )
 def test_a_site_that_is_not_in_the_docs_is_found(text) -> None:
     from fluxdesk_support_agent.agent import unknown_sites
@@ -182,3 +186,23 @@ def test_our_own_sites_and_ordinary_numbers_are_not_reported() -> None:
     from fluxdesk_support_agent.agent import unknown_sites
 
     assert unknown_sites("Open https://app.fluxdesk.example/reports or App.Fluxdesk.example. v2.1 costs $2.50, e.g. 10.000 rows.") == []
+    assert unknown_sites("Write to support@fluxdesk.example. It works with Outlook.com, @mentions and .csv files.") == []
+    assert unknown_sites("\u5b8c\u4e86\u3057\u307e\u3057\u305f\u3002\u6b21\u306b\u9032\u307f\u307e\u3059\u3002") == []
+
+
+@pytest.mark.parametrize("text", ["a.", "a", "+a", "1.", "a@", "-."])
+def test_sites_are_found_in_linear_time(text) -> None:
+    import time
+
+    from fluxdesk_support_agent.agent import unknown_sites
+
+    started = time.perf_counter()
+    unknown_sites(text * 60_000)
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize("mark", ["[teammate]", "[Teammate]"])
+def test_the_customer_never_sees_a_source_or_the_follow_up_mark(mark) -> None:
+    from fluxdesk_support_agent.agent import without_marks
+
+    assert without_marks(f"Un compa\u00f1ero te escribir\u00e1. {mark} Reintenta {REAL}.") == "Un compa\u00f1ero te escribir\u00e1. Reintenta."

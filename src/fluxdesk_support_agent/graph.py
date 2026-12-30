@@ -14,7 +14,7 @@ from fluxdesk_support_agent.agent import (
     draft_reply,
     unknown_citations,
     unknown_sites,
-    without_citations,
+    without_marks,
 )
 from fluxdesk_support_agent.channels.email import send_email
 from fluxdesk_support_agent.classify import classify
@@ -91,7 +91,7 @@ def human_review(
 def send_reply(
     state: SupportState, runtime: Runtime[Customer]
 ) -> Command[Literal["check_report", "__end__"]]:
-    reply = without_citations(state["draft"])
+    reply = without_marks(state["draft"])
     try:
         send_email(state["ticket"], runtime.context.email, reply)
     except Exception as error:

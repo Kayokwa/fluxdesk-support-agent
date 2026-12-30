@@ -91,7 +91,7 @@ def test_a_suspicious_bug_is_not_filed_publicly(desk) -> None:
     assert desk.waiting_at() == () and desk.filed == []
 
 
-@pytest.mark.parametrize("draft", ["Restart the app.", "Do this [billing-and-refunds#Made up].", f"{CITED} A teammate will follow up.", f"{CITED} Help: fluxdesk-help.example"])
+@pytest.mark.parametrize("draft", ["Restart the app.", "Do this [billing-and-refunds#Made up].", f"{CITED} A teammate will follow up.", f"{CITED} Un compa\u00f1ero te escribir\u00e1. [teammate]", f"{CITED} Help: fluxdesk-help.example"])
 def test_a_draft_with_no_real_source_a_promised_follow_up_or_a_strange_site_stops_even_on_a_routine_ticket(desk, draft) -> None:
     desk.draft = draft
     desk.start()

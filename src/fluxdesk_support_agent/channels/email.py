@@ -1,4 +1,5 @@
 import os
+import re
 import smtplib
 from contextlib import closing, suppress
 from email import message_from_bytes, policy
@@ -17,6 +18,12 @@ MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_ADDRESS = 320
 MAX_HEADER = 10_000
+# Text nobody can see but a model can read. Joiners and emoji styles stay: Persian and emoji need them.
+HIDDEN = (
+    "\x01-\x08\x0e-\x1f\x7f-\x84\x86-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f"
+    "\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufff8"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
+)
 DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015"  # the ones a card number may use
 
 
@@ -30,6 +37,10 @@ class ShortHeaders(policy.EmailPolicy):
         if len(value) > MAX_HEADER:
             raise UnreadableEmail(f"the {name} header is too long")
         return super().header_fetch_parse(name, value)
+
+
+def visible(text: str) -> str:
+    return re.sub(f"[{HIDDEN}]", "", text)
 
 
 def shorten(text: str, limit: int) -> str:
@@ -62,9 +73,9 @@ def ticket_from_email(raw: bytes) -> Ticket:
         channel="email",
         sender=sender,
         # One line: an encoded subject can hide a line break.
-        subject=shorten(" ".join(message.get("Subject", "").split()), MAX_SUBJECT),
+        subject=shorten(" ".join(visible(message.get("Subject", "")).split()), MAX_SUBJECT),
         # shortcut: anything past this is cut, so one email can't run up a large bill. Raise it for long emails.
-        body=shorten(body_part.get_content().strip(), MAX_BODY),
+        body=shorten(visible(body_part.get_content()).strip(), MAX_BODY),
     )
 
 

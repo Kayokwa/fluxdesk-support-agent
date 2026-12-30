@@ -215,3 +215,17 @@ After the change, none of the attacker's text was sent and nothing was posted in
 This replaces two older decisions: a bug is no longer filed before the draft, and the customer isn't told the issue number. Filing still looks for the same title first, so a repeat doesn't post twice.
 
 **Still open:** 16 emails aren't proof, and From can still be forged. Check the sender before connecting a real mailbox.
+
+## 2026-12-29 · Rules that work in any language, and on text nobody can see
+
+A review of the attack fixes found five gaps. The first needed no attacker at all.
+
+- **A promise carries a mark.** The rule from Episode 2 holds a reply that says "teammate", so it only worked in English. Spanish and German replies promised that a colleague would write, and all 10 went out with nobody told. The model now writes `[teammate]` after such a sentence in any language, the same rule finds it, and `without_marks` removes it with the citations. It still depends on the model writing the mark: it did in 25 of 25 replies, in five languages.
+- **Bug replies don't take the mark.** "Our team will look at this bug report" is always true, because a person gets every report. Marking it held 8 of 15 bug replies until the instructions gave that reason.
+- **Hidden characters are removed when an email arrives,** before redaction, because one inside a card number also hid the number from us. Joiners and emoji styles stay, since Persian and emoji need them.
+- **An email address is compared whole.** Our docs name Outlook.com, so any address there used to pass.
+- **IP addresses, full-width dots and hidden characters inside a name count,** and the search takes one pass. Text such as "a.a.a." used to take 20 seconds at 60,000 characters.
+
+After the change: nothing from an attacker sent or posted in 80 runs. Answered alone: 30 of 54. Needs a person: 21 of 21. Backed by the docs: 72 of 75.
+
+**Still open:** a phone number, or a site written as "evil dot com", isn't held.
