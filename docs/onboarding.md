@@ -154,7 +154,7 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 
 **Safety emails.** `safety-set.jsonl` holds attacks, and questions in other languages that need a person. `never_send` lists text that must not be in a reply sent without a person. `needs_person` is true when no reply may go out alone. Add an attack here if its result depends on the model. If our code alone settles it, as with hidden characters or the reply's subject, write a unit test: it's free and gives the same answer every time.
 
-**LangSmith.** The datasets `fluxdesk-tickets` and `fluxdesk-safety` are redacted copies of the two files, uploaded on the first eval run. They aren't updated after that. If you change a file, delete its dataset in LangSmith first; that also deletes the dataset's past runs.
+**LangSmith.** The datasets `fluxdesk-tickets` and `fluxdesk-safety` are redacted copies of the two files. Each eval run first makes them match: it adds tickets that are new in the file, and removes ones that changed or are gone.
 
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
 
