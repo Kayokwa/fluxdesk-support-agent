@@ -13,7 +13,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [1. LangChain](https://youtu.be/S93xv80hQ4U) | sorts a ticket, searches the docs, drafts a reply with sources | `ep1-langchain` |
 | [2. LangGraph](https://youtu.be/rdMYk5oqY3Q) | sends replies, waits for a person, carries on after a crash | `ep2-langgraph` |
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
-| 4. Docker, GitHub Actions and Terraform | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
+| [4. Docker, GitHub Actions and Terraform](https://youtu.be/KWYav4S4dCs) | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
 
 ## Set it up
 
