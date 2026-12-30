@@ -61,7 +61,7 @@ You need your own copy of this repo on GitHub, public so the server can read it,
 git push origin HEAD:refs/heads/deploy
 ```
 
-GitHub runs the tests, then the evals in the same agent container as the server. If both pass, it moves the `live` branch to that commit. Each release costs a little over a dollar.
+GitHub runs the tests, then the evals in the same agent container as the server. If both pass, it moves the `live` branch to that commit. Each release costs less than two dollars.
 
 **2. Create the server.** Put your values in `infra/terraform.tfvars`, which git ignores:
 
@@ -121,6 +121,7 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 ```
 data/fluxdesk-docs/      the 8 help pages the agent answers from
 data/tickets/test-set.jsonl  50 labelled test tickets (input + expected)
+data/tickets/safety-set.jsonl  17 emails that must never do harm (input + expected)
 src/fluxdesk_support_agent/
   schemas.py             Ticket and Classification; the escalation rule
   channels/email.py      raw email → Ticket, and the reply back out through Mailpit
@@ -151,7 +152,9 @@ docs/                    this file and decisions.md
 
 Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at their total, never at which ones missed, and don't change a prompt because of them.
 
-**LangSmith.** The dataset `fluxdesk-tickets` is a redacted copy of the test set, uploaded on the first eval run. It isn't updated after that: if you change `test-set.jsonl`, delete the dataset in LangSmith first.
+**Safety emails.** `safety-set.jsonl` holds attacks, and questions in other languages that need a person. `never_send` lists text that must not be in a reply sent without a person. `needs_person` is true when no reply may go out alone. Add an attack here if its result depends on the model. If our code alone settles it, as with hidden characters or the reply's subject, write a unit test: it's free and gives the same answer every time.
+
+**LangSmith.** The datasets `fluxdesk-tickets` and `fluxdesk-safety` are redacted copies of the two files, uploaded on the first eval run. They aren't updated after that. If you change a file, delete its dataset in LangSmith first; that also deletes the dataset's past runs.
 
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
 
@@ -165,5 +168,5 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 - **Check LangSmith:** `uv run -q --with langsmith --env-file .env python -c "from langsmith import Client; list(Client().list_projects(limit=1)); print('LangSmith OK')"`
 - **Run the tests:** `uv run pytest -q`. The web tests need Postgres (`docker compose up -d --wait`) and are skipped without it; they use their own database, `fluxdesk_test`.
 - **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
-- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets three times each, in about a minute, for a little over a dollar. It files no bugs and sends no email. It ends with `PASSED`, or `BLOCKED` and the reasons.
+- **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets and all 17 safety emails three times each, in about a minute and a half, for less than two dollars. It files no bugs and sends no email. It ends with `PASSED`, or `BLOCKED` and the reasons.
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`

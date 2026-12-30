@@ -127,8 +127,8 @@ You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, 
 **What it costs:**
 
 - The server is about $14.40 a month. It's charged until you delete it, even when it's switched off.
-- Every push to `deploy` runs the evals, a little over a dollar each time.
-- LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 75. After the limit you still get the scores, but the new runs don't show up in LangSmith.
+- Every push to `deploy` runs the evals, less than two dollars each time.
+- LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 126. After the limit you still get the scores, but the new runs don't show up in LangSmith.
 
 **It isn't ready for real customers.** Replies go to a test mailbox on the server, and we haven't attacked the agent yet. That's Episode 5.
 
