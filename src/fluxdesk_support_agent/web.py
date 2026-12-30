@@ -9,6 +9,7 @@ from traceback import format_tb
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+import httpx
 import psycopg
 from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -22,10 +23,10 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from starlette.datastructures import Headers
 
-from fluxdesk_support_agent.agent import CITATION, unknown_citations
+from fluxdesk_support_agent.agent import CITATION, unknown_citations, unknown_sites
 from fluxdesk_support_agent.channels.email import ticket_from_email
 from fluxdesk_support_agent.cli import CHECKPOINT_DB
-from fluxdesk_support_agent.graph import Customer, Review, build_graph
+from fluxdesk_support_agent.graph import Customer, Report, Review, build_graph
 from fluxdesk_support_agent.models import redact_ticket
 from fluxdesk_support_agent.schemas import Ticket
 
@@ -131,8 +132,8 @@ def receive(raw: Annotated[bytes, Body(media_type="message/rfc822")]) -> None:
         app.state.workers.submit(in_background, ticket.id)
 
 
-def work_on(ticket_id: str, review: Review | None = None) -> bool:
-    """False if a person's review came too late to be used."""
+def work_on(ticket_id: str, answer: Review | Report | None = None) -> bool:
+    """False if a person's answer came too late to be used."""
     config = {"configurable": {"thread_id": ticket_id}}
     graph = app.state.graph
     with psycopg.connect(CHECKPOINT_DB) as db:
@@ -143,13 +144,17 @@ def work_on(ticket_id: str, review: Review | None = None) -> bool:
             [ticket_id],
         ).fetchone()
         if row is None:
-            return review is None
+            return answer is None
         customer, ticket = row
         saved = graph.get_state(config)
-        if bool(saved.interrupts) != bool(review):
-            return review is None
-        if review:
-            work = Command(resume=review.model_dump())
+        if bool(saved.interrupts) != bool(answer):
+            return answer is None
+        if answer:
+            # A late "Send" must never count as "Post".
+            step = "human_review" if isinstance(answer, Review) else "check_report"
+            if saved.next != (step,):
+                return False
+            work = Command(resume=answer.model_dump())
         elif saved.values:
             work = None  # carry on from the last checkpoint
         else:
@@ -199,8 +204,9 @@ def inbox(request: Request):
     for ticket in tickets:
         saved = app.state.graph.get_state({"configurable": {"thread_id": ticket["id"]}})
         ticket |= saved.values | {"waiting": bool(saved.interrupts), "next": (saved.next or ("classify",))[0]}
-        if ticket["waiting"]:
+        if ticket["next"] == "human_review":
             ticket["bad_citations"] = unknown_citations(ticket["draft"])
+            ticket["new_sites"] = unknown_sites(ticket["draft"])
             ticket["cited"] = bool(CITATION.search(ticket["draft"]))
     return pages.TemplateResponse(request, "inbox.html", {"tickets": tickets})
 
@@ -219,6 +225,26 @@ def review(
         used = work_on(ticket_id, answer)
     except OSError as error:
         # The approval is saved, so trying again sends this same reply.
+        log_failure(ticket_id, error)
+        used = True
+    if not used:
+        raise HTTPException(409, "Someone has already answered this ticket.")
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/report")
+def report(
+    ticket_id: Annotated[str, Form()],
+    action: Annotated[Literal["post", "skip"], Form()],
+    text: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    text = text.replace("\r\n", "\n").strip()
+    if action == "post" and not text:
+        raise HTTPException(400, "the report is empty")
+    try:
+        used = work_on(ticket_id, Report(text=text if action == "post" else ""))
+    except (OSError, httpx.HTTPError) as error:
+        # The approval is saved, so trying again posts this same report.
         log_failure(ticket_id, error)
         used = True
     if not used:

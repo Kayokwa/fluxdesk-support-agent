@@ -3,10 +3,9 @@ from textwrap import indent
 
 import httpx
 
-from fluxdesk_support_agent.schemas import Ticket
-
 ISSUES = "/repos/Kayokwa/fluxdesk-issues/issues"
 
+MAX_TITLE = 256  # GitHub refuses a longer one
 NEWEST_BUGS = {"labels": "bug", "state": "all", "per_page": 100}
 
 
@@ -24,8 +23,9 @@ def github_client() -> httpx.Client:
     )
 
 
-def file_issue(ticket: Ticket) -> int:
-    title = f"[{ticket.id}] {ticket.subject}"
+def file_issue(ticket_id: str, report: str) -> int:
+    first_line, _, rest = report.strip().partition("\n")
+    title = f"[{ticket_id}] {first_line}".strip()[:MAX_TITLE]
     with github_client() as github:
         # A step can run twice, so look before filing.
         # shortcut: only the newest 100 bugs. Search by
@@ -37,7 +37,7 @@ def file_issue(ticket: Ticket) -> int:
         new = {
             "title": title,
             # Indented, so @mentions stay plain text.
-            "body": indent(ticket.body, "    "),
+            "body": indent(rest.strip("\n"), "    "),
             "labels": ["bug"],
         }
         filed = github.post(ISSUES, json=new)

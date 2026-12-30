@@ -134,7 +134,7 @@ You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, 
 
 ## File bugs in your own repo
 
-From Episode 2 on, a bug report such as T27 becomes a GitHub issue. You can't write to our issues repo, so use your own:
+From Episode 2 on, a bug report such as T27 becomes a GitHub issue. From Episode 5 on, a person first checks what it says. You can't write to our issues repo, so use your own:
 
 1. Create a GitHub repo for the issues. Make it private if you'll ever use real tickets.
 2. In `src/fluxdesk_support_agent/github.py`, change `Kayokwa/fluxdesk-issues` to your name and repo.

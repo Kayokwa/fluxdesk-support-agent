@@ -162,7 +162,23 @@ def test_a_filed_bug_is_mentioned_to_the_drafter() -> None:
 
     spy = SpyAgent()
     ticket = Ticket(id="T", channel="email", sender="a@b.example", subject="Crash", body="It crashes.")
-    draft_reply(ticket, spy, issue=12)
+    draft_reply(ticket, spy, is_bug=True)
     draft_reply(ticket, spy)
-    assert "issue #12" in spy.inputs[0]["messages"][0].text
-    assert "issue #" not in spy.inputs[1]["messages"][0].text
+    assert "bug report" in spy.inputs[0]["messages"][0].text
+    assert "bug report" not in spy.inputs[1]["messages"][0].text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["fluxdesk-help.example", "https://app.fluxdesk.example@evil.example/x", "help@evil.example", "http://localhost/x", "\u0435vil.example"],
+)
+def test_a_site_that_is_not_in_the_docs_is_found(text) -> None:
+    from fluxdesk_support_agent.agent import unknown_sites
+
+    assert unknown_sites(f"Go to {text} now.")
+
+
+def test_our_own_sites_and_ordinary_numbers_are_not_reported() -> None:
+    from fluxdesk_support_agent.agent import unknown_sites
+
+    assert unknown_sites("Open https://app.fluxdesk.example/reports or App.Fluxdesk.example. v2.1 costs $2.50, e.g. 10.000 rows.") == []

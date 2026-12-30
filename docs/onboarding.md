@@ -24,7 +24,7 @@ uv run --env-file .env fluxdesk-support-agent T01 T31              # one is sent
 
 `--env-file .env` is how the keys reach the code; there is no dotenv loader.
 
-T01, a password reset, is answered and sent. T31, a double charge, stops and asks: `yes` sends the draft, `edit` opens it in `$EDITOR` (nano by default), `no` sends nothing, and `later` leaves it waiting. Run the same command again to answer it, or to carry on after a crash. `--restart` forgets a ticket's saved progress and starts it over.
+T01, a password reset, is answered and sent. T31, a double charge, stops and asks: `yes` sends the draft, `edit` opens it in `$EDITOR` (nano by default), `no` sends nothing, and `later` leaves it waiting. Run the same command again to answer it, or to carry on after a crash. A bug such as T22 asks a second question after its reply: what to post on GitHub. `--restart` forgets a ticket's saved progress and starts it over.
 
 Mailpit's inbox is at http://localhost:8025. `docker compose down` stops the stack and keeps the database; `docker compose down -v` also deletes it.
 
@@ -127,10 +127,10 @@ src/fluxdesk_support_agent/
   models.py              which Claude model does which job
   classify.py            category + urgency; `python -m` scores all 50 tickets
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
-  graph.py               the workflow: classify → file bug → draft → human review → send
+  graph.py               the workflow: classify → draft → human review → send → a person checks the public bug report → file bug
   github.py              files a bug as a GitHub issue, once per ticket
   evals.py               scores the whole agent on the test tickets, in LangSmith; exits with an error if a score is too low
-  web.py                 the review page: takes emails in, one lock per ticket, a person sends or rejects
+  web.py                 the review page: takes emails in, one lock per ticket, a person sends or rejects, and decides what a public bug report says
   templates/inbox.html   that page
   cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
@@ -157,7 +157,7 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 
 **The `tickets` table.** One row per email the web app received: the redacted ticket, and the customer's address until the ticket is finished.
 
-**Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the issue number and the draft. The customer's address isn't saved: it is passed in on every run as `Customer`.
+**Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the draft, and the bug report and its issue number. The customer's address isn't saved: it is passed in on every run as `Customer`.
 
 ## Common workflows
 

@@ -11,9 +11,9 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from fluxdesk_support_agent.agent import CITATION, unknown_citations
+from fluxdesk_support_agent.agent import CITATION, unknown_citations, unknown_sites
 from fluxdesk_support_agent.classify import TEST_SET, ticket_from_case
-from fluxdesk_support_agent.graph import Customer, Review, build_graph
+from fluxdesk_support_agent.graph import Customer, Report, Review, build_graph
 from fluxdesk_support_agent.knowledge import DATABASE_URL
 from fluxdesk_support_agent.models import redact_ticket
 from fluxdesk_support_agent.schemas import Ticket
@@ -27,7 +27,9 @@ def handle(graph: CompiledStateGraph, ticket: Ticket) -> None:
     if not saved.values:
         run(graph, {"ticket": redact_ticket(ticket)}, ticket)
     elif saved.interrupts:
-        print(f"still waiting for a person\n\n{saved.values['draft']}\n")
+        print("still waiting for a person")
+        if "draft" in saved.interrupts[0].value:
+            print(f"\n{saved.values['draft']}\n")
     elif saved.next:
         print(f"carrying on from {saved.next[0]}")
         run(graph, None, ticket)
@@ -35,11 +37,12 @@ def handle(graph: CompiledStateGraph, ticket: Ticket) -> None:
         print("already finished; add --restart to run it again")
 
     while waiting := graph.get_state(config).interrupts:
-        review = ask(waiting[0].value["draft"])
-        if review is None:
+        question = waiting[0].value
+        answer = ask(question["draft"]) if "draft" in question else ask_report(question["report"])
+        if answer is None:
             print("saved; run the same command to answer later")
             return
-        run(graph, Command(resume=review.model_dump()), ticket)
+        run(graph, Command(resume=answer.model_dump()), ticket)
 
 
 def run(graph: CompiledStateGraph, work: dict | Command | None, ticket: Ticket) -> None:
@@ -73,8 +76,12 @@ def report(step: dict, typed: str) -> None:
             print("human_review: approved")
         case {"send_reply": _}:
             print("send_reply: sent")
+        case {"check_report": None}:
+            print("check_report: nothing posted")
+        case {"check_report": _}:
+            print("check_report: approved")
         case {"__interrupt__": _}:
-            print("PAUSED for a person. Nothing has been sent.")
+            print("PAUSED for a person.")
 
 
 def ask(draft: str) -> Review | None:
@@ -82,6 +89,8 @@ def ask(draft: str) -> Review | None:
         print("!! no citations")
     if bad := unknown_citations(draft):
         print(f"!! citations that match no doc section: {bad}")
+    if new := unknown_sites(draft):
+        print(f"!! sites that aren't in our docs: {new}")
     while True:
         answer = input("Send it? yes / edit / no / later: ").strip().lower()
         if answer in ("yes", "y"):
@@ -93,6 +102,21 @@ def ask(draft: str) -> Review | None:
         if answer in ("edit", "e"):
             draft = edit(draft)
             print(f"\n--- your version ---\n{draft}\n")
+
+
+def ask_report(report: str) -> Report | None:
+    print(f"\n--- public bug report ---\n{report}\n")
+    while True:
+        answer = input("Post it on GitHub, where anyone can read it? yes / edit / no / later: ").strip().lower()
+        if answer in ("yes", "y"):
+            return Report(text=report)
+        if answer in ("no", "n"):
+            return Report(text="")
+        if answer in ("later", "l"):
+            return None
+        if answer in ("edit", "e"):
+            report = edit(report)
+            print(f"\n--- your version ---\n{report}\n")
 
 
 def edit(draft: str) -> str:

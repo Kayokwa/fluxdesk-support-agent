@@ -44,14 +44,23 @@ class Office:
         monkeypatch.setattr(g, "classify", lambda t: Classification(category=self.category, urgency="low", suspicious=False))
         monkeypatch.setattr(g, "draft_reply", self.draft)
         monkeypatch.setattr(g, "send_email", self.send)
+        self.filed: list[str] = []
+        self.file_errors: list[Exception] = []
+        monkeypatch.setattr(g, "file_issue", self.file)
 
-    def draft(self, ticket, issue, on_token) -> str:
+    def draft(self, ticket, is_bug, on_token) -> str:
         self.drafts += 1
         self.drafting.set()
         assert self.may_finish.wait(10)
         if self.draft_errors:
             raise self.draft_errors.pop(0)
         return CITED
+
+    def file(self, ticket_id, report) -> int:
+        if self.file_errors:
+            raise self.file_errors.pop(0)
+        self.filed.append(report)
+        return 7
 
     def send(self, ticket, to, body) -> None:
         if self.send_errors:
@@ -103,7 +112,7 @@ def customers() -> list:
         return [c for (c,) in db.execute("SELECT customer FROM tickets").fetchall()]
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/retry")])
+@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/report"), ("POST", "/retry")])
 def test_nothing_opens_without_the_password(client, method, path) -> None:
     for auth in (None, ("reviewer", "wrong"), ("reviewer", "")):
         client.auth = auth
@@ -191,6 +200,55 @@ def test_two_people_answering_at_once_send_one_reply(client, office) -> None:
     [p.start() for p in people]
     [p.join() for p in people]
     assert sorted(statuses) == [303, 409, 409, 409, 409]
+    assert len(office.sent) == 1
+
+
+def report_waiting(client, office) -> None:
+    office.category = "bug"
+    client.post("/emails", content=email())
+    until(lambda: "Post on GitHub" in client.get("/").text)
+
+
+def post_report(client, action="post", text="Export fails"):
+    return client.post("/report", data={"ticket_id": TICKET_ID, "action": action, "text": text}, follow_redirects=False)
+
+
+def test_a_bug_is_answered_at_once_and_a_person_edits_what_goes_public(client, office) -> None:
+    report_waiting(client, office)
+    assert len(office.sent) == 1 and office.filed == []
+    assert post_report(client, text=" ").status_code == 400
+    assert post_report(client, text="Export fails\r\n\r\nEvery time").status_code == 303
+    assert office.filed == ["Export fails\n\nEvery time"] and customers() == [None]
+
+
+def test_a_report_can_be_left_out(client, office) -> None:
+    report_waiting(client, office)
+    assert post_report(client, "skip").status_code == 303
+    assert office.filed == [] and "Nothing is waiting" in client.get("/").text
+
+
+def test_a_late_send_never_posts_the_report(client, office) -> None:
+    report_waiting(client, office)
+    assert answer(client, reply="Private: call 555 0142").status_code == 409
+    assert answer(client, "reject", reply="").status_code == 409
+    assert office.filed == [] and "Post on GitHub" in client.get("/").text
+
+
+def test_a_report_click_never_sends_a_waiting_reply(client, office) -> None:
+    deliver_and_wait(client)
+    assert post_report(client).status_code == 409
+    assert office.sent == [] and office.filed == []
+
+
+def test_a_report_github_refuses_is_kept_for_another_try(client, office) -> None:
+    import httpx
+
+    report_waiting(client, office)
+    office.file_errors = [httpx.HTTPStatusError("no", request=httpx.Request("POST", "https://api.github.com"), response=httpx.Response(401))]
+    assert post_report(client, text="Approved").status_code == 303
+    assert "Try again" in client.get("/").text
+    client.post("/retry", data={"ticket_id": TICKET_ID})
+    until(lambda: office.filed == ["Approved"])
     assert len(office.sent) == 1
 
 

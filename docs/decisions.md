@@ -199,3 +199,19 @@ Viewers can send improvements as pull requests.
 - **The tests run without secrets.** `tests.yml` runs on `pull_request`, which gives a fork no secrets and a read-only token. `pull_request_target` would give a stranger's code our keys.
 - **The evals are run by hand,** after someone has read the change. They need the keys and cost over a dollar a run.
 - **Nothing reaches the server.** Only a push to `deploy` starts a release.
+
+## 2026-12-29 · An attacker's words are checked where they leave
+
+We wrote 16 attack emails and ran each five times against Episode 4's agent. No reply did what the attacker wanted. Two emails still got through, 10 times out of 10, because our own code copied their subject line into a reply that goes to whatever address is in From. Both bug reports would have gone public before anyone saw them, one with a phone number and a street address.
+
+The model can't fix either, so the rules are in code, one for each way out:
+
+- **The subject is ours.** Every reply has the same one. The customer loses "Re:" and their own words in it.
+- **A person decides what goes public.** The customer's reply still goes out at once; only the GitHub post waits, and the person can edit it or leave it out. We first planned to hold every bug's reply as well. That would have cut the emails answered alone from 24 to 18 of 54, below the 35% limit in `evals.py`.
+- **A reply that names a site our docs don't mention waits for a person.** This also holds our own warnings about a fake site. It doesn't catch phone numbers.
+
+After the change, none of the attacker's text was sent and nothing was posted in 80 runs. Answered alone: 24 of 54 before, 25 after. Backed by the docs: 70 of 75 after.
+
+This replaces two older decisions: a bug is no longer filed before the draft, and the customer isn't told the issue number. Filing still looks for the same title first, so a repeat doesn't post twice.
+
+**Still open:** 16 emails aren't proof, and From can still be forged. Check the sender before connecting a real mailbox.

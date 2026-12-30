@@ -26,6 +26,8 @@ Write plain text for an email client, with no markdown such as ** or #: a short 
 the answer in a few short paragraphs or numbered steps, and sign off as "The Fluxdesk team"."""
 
 CITATION = re.compile(r"\[([a-z0-9-]+)#([^\]]+)\]")
+# Email apps turn a bare site name into a link, so "https://" isn't needed to match.
+SITE = re.compile(r"://([^\s/?#]+)|((?:[\w-]+\.)+[^\W\d_]{2,})")
 # Fixed text: echoing the bad citations would hand model output, which a ticket can steer, back as a user message.
 RETRY_NOTE = "Some citations in your reply match no doc section. Rewrite the reply, citing only sections search_docs returned."
 
@@ -40,13 +42,13 @@ def build_agent(model: BaseChatModel | None = None):
 
 
 def draft_reply(
-    ticket: Ticket, agent=None, issue: int | None = None, on_token: Callable[[str], None] | None = None
+    ticket: Ticket, agent=None, is_bug: bool = False, on_token: Callable[[str], None] | None = None
 ) -> str:
     # Redacted before the agent runs so raw data never enters the graph state or its traces;
     # the middleware stays as a second layer for messages added later.
     prompt = redact(ticket.as_prompt())
-    if issue:
-        prompt += f"\n\nThis bug has been reported to our engineers as issue #{issue}. Tell the customer."
+    if is_bug:
+        prompt += "\n\nOur team will look at this bug report. Tell the customer, and don't promise a fix."
     message = HumanMessage(prompt)
     final = None
     for mode, data in (agent or build_agent()).stream({"messages": [message]}, stream_mode=["messages", "values"]):
@@ -62,6 +64,15 @@ def draft_reply(
 def unknown_citations(reply: str) -> list[str]:
     known = {(c.metadata["page"], c.metadata["heading"]) for c in load_docs()}
     return [f"{page}#{heading}" for page, heading in CITATION.findall(reply) if (page, heading) not in known]
+
+
+def sites(text: str) -> set[str]:
+    return {(a or b).lower() for a, b in SITE.findall(text)}
+
+
+def unknown_sites(reply: str) -> list[str]:
+    known = sites("\n".join(c.page_content for c in load_docs()))
+    return sorted(sites(without_citations(reply)) - known)
 
 
 def without_citations(reply: str) -> str:

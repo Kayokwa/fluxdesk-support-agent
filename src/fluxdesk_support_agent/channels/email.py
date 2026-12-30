@@ -11,6 +11,8 @@ from fluxdesk_support_agent.schemas import Ticket
 
 SMTP_SERVER = (os.environ.get("SMTP_HOST", "127.0.0.1"), 1025)  # Mailpit
 SUPPORT_ADDRESS = "support@fluxdesk.example"
+# Ours, never the customer's: anyone can write a subject and put someone else in From.
+REPLY_SUBJECT = "Your message to Fluxdesk support"
 MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_ADDRESS = 320
@@ -59,7 +61,7 @@ def ticket_from_email(raw: bytes) -> Ticket:
         id=sha256(message_id.strip("<>").encode()).hexdigest()[:16],
         channel="email",
         sender=sender,
-        # One line: an encoded subject can hide a line break, and a reply with one can't be sent.
+        # One line: an encoded subject can hide a line break.
         subject=shorten(" ".join(message.get("Subject", "").split()), MAX_SUBJECT),
         # shortcut: anything past this is cut, so one email can't run up a large bill. Raise it for long emails.
         body=shorten(body_part.get_content().strip(), MAX_BODY),
@@ -70,7 +72,7 @@ def send_email(ticket: Ticket, to: str, body: str) -> None:
     message = EmailMessage()
     message["From"] = SUPPORT_ADDRESS
     message["To"] = to
-    message["Subject"] = f"Re: {ticket.subject}"
+    message["Subject"] = REPLY_SUBJECT
     # The same ID every time, so a repeated send looks like a copy.
     name = ticket.id.replace("@", ".")
     message["Message-ID"] = f"<{name}.reply@fluxdesk.example>"

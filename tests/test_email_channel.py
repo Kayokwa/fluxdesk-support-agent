@@ -56,11 +56,11 @@ def test_a_reply_goes_to_the_customer_with_the_same_id_every_time(monkeypatch) -
     for _ in range(2):
         email.send_email(ticket, ticket.sender, "Hello")
     assert sent[0]["To"] == "maya.okafor@brightline.example"
-    assert sent[0]["Subject"] == "Re: Password reset"
+    assert sent[0]["Subject"] == "Your message to Fluxdesk support"
     assert sent[0]["Message-ID"] == sent[1]["Message-ID"] == f"<{ticket.id}.reply@fluxdesk.example>"
 
 
-def test_a_line_break_hidden_in_the_subject_does_not_stop_the_reply(monkeypatch) -> None:
+def test_a_line_break_hidden_in_the_subject_becomes_a_space() -> None:
     raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: =?utf-8?q?Hi=0ABcc:_x=40y.example?=\n\nhello\n"
     assert ticket_from_email(raw).subject == "Hi Bcc: x@y.example"
 

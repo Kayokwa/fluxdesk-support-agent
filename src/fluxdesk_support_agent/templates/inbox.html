@@ -26,11 +26,23 @@
 <article>
   <h2>{{ t.ticket.subject or "(no subject)" }}</h2>
   <p class="meta">From {{ t.customer }}
-    {%- if t.classification %} · {{ t.classification.category }}, {{ t.classification.urgency }}{% if t.classification.suspicious %}, suspicious{% endif %}{% endif %}
-    {%- if t.issue %} · issue #{{ t.issue }}{% endif %}</p>
+    {%- if t.classification %} · {{ t.classification.category }}, {{ t.classification.urgency }}{% if t.classification.suspicious %}, suspicious{% endif %}{% endif %}</p>
   <p class="email">{{ t.ticket.body }}</p>
-  {% if t.waiting %}
+  {% if t.waiting and t.next == "check_report" %}
+  <p class="warning">This bug report goes on GitHub, where anyone can read it, so take out names, phone numbers and links you don't trust.</p>
+  <form method="post" action="/report">
+    <input type="hidden" name="ticket_id" value="{{ t.id }}">
+    <label for="report-{{ loop.index }}">Public bug report (the first line is its title)</label>
+    <textarea id="report-{{ loop.index }}" name="text" required>
+{{ t.ticket.subject }}
+
+{{ t.ticket.body }}</textarea>
+    <button class="primary" name="action" value="post">Post on GitHub</button>
+    <button name="action" value="skip" formnovalidate>Don't post</button>
+  </form>
+  {% elif t.waiting %}
   {% if t.bad_citations %}<p class="warning">These sources don't exist: {{ t.bad_citations | join(", ") }}</p>{% endif %}
+  {% if t.new_sites %}<p class="warning">These sites aren't in our docs: {{ t.new_sites | join(", ") }}</p>{% endif %}
   {% if not t.cited %}<p class="warning">This reply names no source.</p>{% endif %}
   <form method="post" action="/review">
     <input type="hidden" name="ticket_id" value="{{ t.id }}">
