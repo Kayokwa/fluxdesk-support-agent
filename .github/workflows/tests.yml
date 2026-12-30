@@ -1,0 +1,24 @@
+name: Tests
+# Runs a stranger's code, so it gets no secrets: only `pull_request`, never `pull_request_target`.
+on:
+  pull_request:
+    branches: [community]
+  push:
+    branches: [community]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.11.x
+      - run: docker compose up --detach --wait
+      - run: uv run --locked pytest -q

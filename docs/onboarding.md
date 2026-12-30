@@ -141,6 +141,7 @@ Dockerfile, .dockerignore  the app's container; only listed files go in
 Caddyfile                HTTPS, security headers, a size limit on requests
 infra/                   Terraform for the server, its first-start file, and update.sh, which it runs every minute
 .github/workflows/release.yml  tests, then evals, then moves the live branch
+.github/workflows/tests.yml  the tests alone, without keys, for pull requests to `community`
 docs/                    this file and decisions.md
 ```
 

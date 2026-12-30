@@ -190,3 +190,12 @@ Tested on an Ubuntu 24.04 container with 2 GB and one processor, running the rea
 - **The app may use half the server's memory,** and logs and old build files are limited, so neither can stop the database.
 - **Base images are pinned by version, not by digest.** GitHub's build and the server's can therefore differ slightly. A digest would close that gap, but security updates would then wait for someone to change it.
 - **The issues repo is set in the code.** The README tells viewers to use their own.
+
+## 2026-12-29 · Viewers' changes go to a `community` branch
+
+Viewers can send improvements as pull requests.
+
+- **They go to `community`, not to `main`.** `main` is the starting point and has no agent, and an episode's tag must keep matching its video. `community` starts from Episode 4's code.
+- **The tests run without secrets.** `tests.yml` runs on `pull_request`, which gives a fork no secrets and a read-only token. `pull_request_target` would give a stranger's code our keys.
+- **The evals are run by hand,** after someone has read the change. They need the keys and cost over a dollar a run.
+- **Nothing reaches the server.** Only a push to `deploy` starts a release.
