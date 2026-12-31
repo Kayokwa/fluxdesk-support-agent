@@ -13,8 +13,8 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [1. LangChain](https://youtu.be/S93xv80hQ4U) | sorts a ticket, searches the docs, drafts a reply with sources | `ep1-langchain` |
 | [2. LangGraph](https://youtu.be/rdMYk5oqY3Q) | sends replies, waits for a person, carries on after a crash | `ep2-langgraph` |
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
-| 4. Docker, GitHub Actions and Terraform | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
-| 5. Attacks | attacks the agent, closes the holes, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
+| [4. Docker, GitHub Actions and Terraform](https://youtu.be/KWYav4S4dCs) | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
+| 5. Attacks | attacks the agent, closes the security gaps, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
 
 ## Set it up
 
@@ -146,7 +146,7 @@ You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, 
 - Every push to `deploy` runs the evals, less than two dollars each time.
 - LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 126. After the limit you still get the scores, but the new runs don't show up in LangSmith.
 
-**It isn't ready for real customers.** Replies go to a test mailbox on the server. Episode 5 closes the holes we found, but anyone can still put someone else's address in From, and the whole team shares one password. That's Episode 6.
+**It isn't ready for real customers.** Replies go to a test mailbox on the server. Episode 5 closes the security gaps we found, but anyone can still put someone else's address in From, which is Episode 6, and the whole team shares one password, which is Episode 7.
 
 ## File bugs in your own repo
 
