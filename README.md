@@ -14,7 +14,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [2. LangGraph](https://youtu.be/rdMYk5oqY3Q) | sends replies, waits for a person, carries on after a crash | `ep2-langgraph` |
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
 | [4. Docker, GitHub Actions and Terraform](https://youtu.be/KWYav4S4dCs) | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
-| 5. Attacks | attacks the agent, closes the security gaps, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
+| [5. Attacks](https://youtu.be/7rY5am1grJU) | attacks the agent, closes the security gaps, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
 
 ## Set it up
 
