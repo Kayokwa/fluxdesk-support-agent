@@ -257,7 +257,7 @@ We gave Episode 5's agent automatic replies that quoted our last answer. In 6 of
 1. **Resend signed the request,** less than five minutes ago. `/inbound` is the only address that skips the password.
 2. **A person wrote it.** No `Auto-Submitted` mark, not a bounce, and not from our own domain. This also holds for `/emails`.
 3. **DMARC.** `fail` gets no answer. Only `pass`, for the same address that we read, may be answered without a person. A domain without a DMARC record gives neither, so a person approves that reply.
-4. **Ten answers a day for one sender.** Emails that we couldn't trace to their sender are counted apart, so a forger can't use up the ten of a sender we can check. The rest get no answer and cost nothing, and the page tells the team. Counting and saving happen under one lock for each sender.
+4. **Ten answers a day for one sender.** Emails that we couldn't trace to their sender are counted apart, so a forger can't use up the ten of a sender we can check. An email with two From lines is refused, because we could read one and Resend check the other. The rest get no answer and cost nothing, and the page tells the team. Counting and saving happen under one lock for each sender.
 
 Our replies carry `Auto-Submitted: auto-replied`, so machines that follow RFC 3834 don't answer them. A reply that a person approved carries it too.
 

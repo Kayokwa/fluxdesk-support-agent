@@ -494,9 +494,9 @@ def test_one_sender_gets_ten_answers_a_day_and_the_team_is_told_about_the_rest(o
 
 def test_forged_emails_do_not_use_up_the_real_senders_limit(office, client, inbox) -> None:
     for i in range(11):
-        # Two From lines: no DMARC result, and we read the first.
-        raw = f"From: {ADDRESS}\n".encode() + email(f"<f{i}@attacker.example>").replace(ADDRESS.encode(), b"x@attacker.example")
-        assert inbox.deliver(raw, "gray") == 202
+        # Python reads the name as the address, and Resend doesn't.
+        raw = email(f"<f{i}@attacker.example>").replace(f"Tom <{ADDRESS}>".encode(), f"{ADDRESS} <x@attacker.example>".encode())
+        assert inbox.deliver(raw, sender="x@attacker.example") == 202
     assert [over for (over,) in rows("over_limit")] == [False] * 10 + [True]
     assert inbox.deliver(email("<real@coastline.example>")) == 202
     assert rows("verified, over_limit")[-1] == (True, False)

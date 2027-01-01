@@ -100,6 +100,17 @@ def test_the_ticket_id_is_the_same_every_time_and_does_not_show_the_message_id()
     assert "abc123" not in first.id and "brightline" not in first.id
 
 
+def test_two_badly_written_message_ids_are_two_tickets() -> None:
+    one, two = (MULTIPART.replace(b"<abc123@", b"<abc " + end + b"@") for end in (b"1", b"2"))
+    assert ticket_from_email(one).id != ticket_from_email(two).id
+
+
+def test_an_email_with_two_from_lines_is_refused() -> None:
+    # Nobody can say which of them was checked.
+    with pytest.raises(UnreadableEmail):
+        ticket_from_email(b"From: x@attacker.example\n" + MULTIPART)
+
+
 def test_no_part_of_an_email_reaches_the_model_uncut() -> None:
     raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: " + b"word " * 1_500 + b"\n\nhello\n"
     assert email.MAX_SUBJECT - 10 < len(ticket_from_email(raw).subject) <= email.MAX_SUBJECT

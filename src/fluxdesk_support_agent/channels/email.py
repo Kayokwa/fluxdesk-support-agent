@@ -114,10 +114,17 @@ def read_email(raw: bytes) -> Ticket:
     message = message_from_bytes(raw, policy=ShortHeaders())
     assert isinstance(message, EmailMessage)
 
-    _, sender = parseaddr(message.get("From", ""))
+    # With two, we could read one and Resend check the other.
+    if len(message.get_all("From", [])) != 1:
+        raise UnreadableEmail("the email needs one From line")
+    _, sender = parseaddr(message["From"])
     if is_automatic(message, sender):
         raise AutomaticEmail
     message_id = message.get("Message-ID")
+    # As it was sent: Python cuts a badly written one short.
+    exact_id = dict(
+        (name.lower(), value) for name, value in message.raw_items()
+    ).get("message-id", "")
     body_part = message.get_body(preferencelist=("plain",))
     if not message_id or "@" not in sender or body_part is None:
         raise UnreadableEmail("email needs a Message-ID, a From address and a plain-text body")
@@ -126,7 +133,7 @@ def read_email(raw: bytes) -> Ticket:
 
     return Ticket(
         # Hashed: a Message-ID can hold an address, and ours ends up in public issue titles and logs.
-        id=sha256(message_id.strip("<>").encode()).hexdigest()[:16],
+        id=sha256(exact_id.strip().strip("<>").encode("utf-8", "replace")).hexdigest()[:16],
         channel="email",
         sender=sender,
         # One line: an encoded subject can hide a line break.
