@@ -104,6 +104,7 @@ mail_records = [
 ]
 ```
 
+- Wait half an hour after Resend shows the domain as verified before you test. Until old DNS answers expire, an email can bounce, or arrive with its sender unchecked.
 - Create an API key: `RESEND_API_KEY`.
 - Create a webhook for `https://YOUR_SITE/inbound` with the event `email.received`. Its signing secret is `RESEND_WEBHOOK_SECRET`.
 - `SUPPORT_ADDRESS` is any address at that domain, such as `support@support.example.com`. Every address there reaches the agent.
