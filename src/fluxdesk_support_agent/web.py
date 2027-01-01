@@ -43,7 +43,7 @@ from fluxdesk_support_agent.schemas import Ticket
 log = logging.getLogger("uvicorn.error")
 pages = Jinja2Templates(Path(__file__).parent / "templates")
 
-DAILY_LIMIT = 10  # emails answered for one sender in 24 hours
+DAILY_LIMIT = 10  # for one sender in 24 hours
 MAX_NOTICE = 1_000_000
 UNREADABLE = (UnreadableEmail, psycopg.DataError)
 
@@ -192,11 +192,12 @@ def take_in(ticket: Ticket, verified: bool) -> None:
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
             [sender],
         )
+        # Counted apart, so forged emails don't use up a real sender's ten.
         answered = db.execute(
             "SELECT count(*) FROM tickets WHERE sender = %s "
-            "AND NOT over_limit "
+            "AND verified = %s AND NOT over_limit "
             "AND received > now() - interval '24 hours'",
-            [sender],
+            [sender, verified],
         ).fetchone()[0]
         over_limit = answered >= DAILY_LIMIT
         safe = {} if over_limit else redact_ticket(ticket).model_dump()

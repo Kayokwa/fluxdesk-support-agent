@@ -492,6 +492,16 @@ def test_one_sender_gets_ten_answers_a_day_and_the_team_is_told_about_the_rest(o
     until(lambda: office.drafts == 11)
 
 
+def test_forged_emails_do_not_use_up_the_real_senders_limit(office, client, inbox) -> None:
+    for i in range(11):
+        # Two From lines: no DMARC result, and we read the first.
+        raw = f"From: {ADDRESS}\n".encode() + email(f"<f{i}@attacker.example>").replace(ADDRESS.encode(), b"x@attacker.example")
+        assert inbox.deliver(raw, "gray") == 202
+    assert [over for (over,) in rows("over_limit")] == [False] * 10 + [True]
+    assert inbox.deliver(email("<real@coastline.example>")) == 202
+    assert rows("verified, over_limit")[-1] == (True, False)
+
+
 def test_emails_that_arrive_together_cannot_all_be_the_tenth(office, client, inbox) -> None:
     with psycopg.connect(TEST_DB) as db:
         db.execute("CREATE FUNCTION slowly() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.05); RETURN NEW; END'")

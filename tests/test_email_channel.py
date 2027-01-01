@@ -183,6 +183,16 @@ def test_an_email_with_a_thousand_parts_is_refused_quickly() -> None:
     assert time.monotonic() - start < 1
 
 
+@pytest.mark.parametrize("name", [b"Content-Disposition: attachment; a=", b"Content-ID: ", b"content-type: text/html; a="])
+def test_no_slow_header_gets_past_the_parts_limit(name) -> None:
+    part = b"--x\n" + name + b"=?utf-8?q?a?=\n " * 600 + b"\n\nhi\n"
+    raw = b"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: multipart/related; boundary=x\n\n" + part * 300 + b"--x--\n"
+    start = time.monotonic()
+    with pytest.raises(UnreadableEmail, match="parts"):
+        ticket_from_email(raw)
+    assert time.monotonic() - start < 1
+
+
 def test_an_email_with_many_attachments_is_still_read() -> None:
     message = EmailMessage()
     message["Message-ID"], message["From"] = "<a@b>", "a@b.example"

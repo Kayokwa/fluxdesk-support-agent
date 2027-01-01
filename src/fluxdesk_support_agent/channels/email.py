@@ -29,11 +29,13 @@ MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_ADDRESS = 320
 MAX_HEADER = 10_000
+MAX_PART_HEADER = 2_000
 MAX_EMAIL = 10_000_000
 MAX_PARTS = 50
 MAX_AGE = 300  # seconds
-# A part has up to two of these, and reading a long one is slow.
-PART_HEADER = re.compile(rb"(?:^|[\r\n])content-t", re.IGNORECASE)
+# Type, Transfer-Encoding, Disposition and ID: a part has up to
+# four, and reading a long one is slow.
+PART_HEADER = re.compile(rb"(?:^|[\r\n])content-[tdi]", re.IGNORECASE)
 PART_BORDER = re.compile(rb"[\r\n]--")
 # Text nobody can see but a model can read. Joiners and emoji styles stay: Persian and emoji need them.
 HIDDEN = (
@@ -55,7 +57,8 @@ class AutomaticEmail(Exception):
 class ShortHeaders(policy.EmailPolicy):
     def header_fetch_parse(self, name: str, value: str) -> str:
         # Reading one huge header can take Python minutes.
-        if len(value) > MAX_HEADER:
+        part = name.lower().startswith("content-")
+        if len(value) > (MAX_PART_HEADER if part else MAX_HEADER):
             raise UnreadableEmail(f"the {name} header is too long")
         return super().header_fetch_parse(name, value)
 
@@ -104,7 +107,7 @@ def read_email(raw: bytes) -> Ticket:
         raise UnreadableEmail("the email is too large")
     # Python reads them while it splits the email, so count first.
     if (
-        len(PART_HEADER.findall(raw)) > 2 * MAX_PARTS
+        len(PART_HEADER.findall(raw)) > 4 * MAX_PARTS
         or len(PART_BORDER.findall(raw)) > 100 * MAX_PARTS
     ):
         raise UnreadableEmail("the email has too many parts")
