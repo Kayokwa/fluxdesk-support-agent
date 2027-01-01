@@ -34,6 +34,7 @@ from fluxdesk_support_agent.channels.email import (
     fetch_email,
     signed_by_resend,
     ticket_from_email,
+    visible,
 )
 from fluxdesk_support_agent.cli import CHECKPOINT_DB
 from fluxdesk_support_agent.graph import Customer, Report, Review, build_graph
@@ -45,10 +46,12 @@ pages = Jinja2Templates(Path(__file__).parent / "templates")
 
 DAILY_LIMIT = 5  # for one sender in 24 hours
 MAX_NOTICE = 1_000_000
+MOST_SHOWN = 20  # addresses in one notice
 UNREADABLE = (UnreadableEmail, psycopg.DataError)
 
 # customer is the address to reply to, erased when the ticket is finished.
 # sender is a keyed hash of it, which stays, to count a sender's emails.
+# claimed is what From says, erased when the team has seen it.
 TABLE = """
 CREATE TABLE IF NOT EXISTS tickets (
     id text PRIMARY KEY,
@@ -59,7 +62,12 @@ CREATE TABLE IF NOT EXISTS tickets (
 ALTER TABLE tickets
     ADD COLUMN IF NOT EXISTS sender text,
     ADD COLUMN IF NOT EXISTS verified boolean NOT NULL DEFAULT true,
-    ADD COLUMN IF NOT EXISTS over_limit boolean NOT NULL DEFAULT false"""
+    ADD COLUMN IF NOT EXISTS over_limit boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS failed_checks (
+    id text PRIMARY KEY,
+    claimed text,
+    received timestamptz NOT NULL DEFAULT now()
+)"""
 
 
 def login(request: Request, user: HTTPBasicCredentials) -> None:
@@ -174,12 +182,28 @@ def inbound(event: Annotated[dict, Depends(notice)]) -> None:
         sender = check_sender(ticket.sender, address, dmarc)
         if sender == "forged":
             log.warning("%r not answered: forged", email_id)
+            note_failed(email_id, ticket.sender)
         else:
             take_in(ticket, verified=sender == "real")
     except AutomaticEmail:
         log.info("%r not answered: automatic", email_id)
     except UNREADABLE as error:
         log_failure(email_id, error)
+
+
+FORGET_FAILED = """
+DELETE FROM failed_checks WHERE received < now() - interval '30 days'"""
+
+
+def note_failed(email_id: str, claimed: str) -> None:
+    with psycopg.connect(CHECKPOINT_DB) as db:
+        db.execute(FORGET_FAILED)
+        # The same email can be delivered twice.
+        db.execute(
+            "INSERT INTO failed_checks (id, claimed) "
+            "VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            [email_id, visible(claimed)],
+        )
 
 
 def take_in(ticket: Ticket, verified: bool) -> None:
@@ -282,12 +306,24 @@ SELECT sender, customer, count(*) AS emails, max(received) AS newest
 FROM tickets WHERE customer IS NOT NULL AND over_limit
 GROUP BY sender, customer ORDER BY newest"""
 
+# One row per address, each with the totals for all of them.
+FAILED = """
+SELECT claimed, count(*) OVER () AS addresses,
+    sum(count(*)) OVER () AS emails,
+    max(max(received)) OVER () AS newest,
+    to_char(max(max(received)) OVER () AT TIME ZONE 'UTC',
+        'FMDD Mon YYYY, HH24:MI') AS arrived
+FROM failed_checks WHERE claimed IS NOT NULL
+GROUP BY claimed ORDER BY max(received) DESC LIMIT %s"""
+
 
 @app.get("/", response_class=HTMLResponse)
 def inbox(request: Request):
     with psycopg.connect(CHECKPOINT_DB, row_factory=dict_row) as db:
         tickets = db.execute(OPEN_TICKETS).fetchall()
         over_limit = db.execute(OVER_LIMIT).fetchall()
+        db.execute(FORGET_FAILED)
+        failed = db.execute(FAILED, [MOST_SHOWN]).fetchall()
     for ticket in tickets:
         saved = app.state.graph.get_state({"configurable": {"thread_id": ticket["id"]}})
         ticket |= saved.values | {"waiting": bool(saved.interrupts), "next": (saved.next or ("classify",))[0]}
@@ -295,7 +331,7 @@ def inbox(request: Request):
             ticket["bad_citations"] = unknown_citations(ticket["draft"])
             ticket["new_sites"] = unknown_sites(ticket["draft"])
             ticket["cited"] = bool(CITATION.search(ticket["draft"]))
-    return pages.TemplateResponse(request, "inbox.html", {"tickets": tickets, "over_limit": over_limit, "limit": DAILY_LIMIT})
+    return pages.TemplateResponse(request, "inbox.html", {"tickets": tickets, "over_limit": over_limit, "limit": DAILY_LIMIT, "failed": failed})
 
 
 @app.post("/review")
@@ -347,6 +383,16 @@ def seen(sender: Annotated[str, Form()], newest: Annotated[datetime, Form()]) ->
             "UPDATE tickets SET customer = NULL "
             "WHERE sender = %s AND over_limit AND received <= %s",
             [sender, newest],
+        )
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/failed-seen")
+def failed_seen(newest: Annotated[datetime, Form()]) -> RedirectResponse:
+    with psycopg.connect(CHECKPOINT_DB) as db:
+        db.execute(
+            "UPDATE failed_checks SET claimed = NULL WHERE received <= %s",
+            [newest],
         )
     return RedirectResponse("/", status_code=303)
 

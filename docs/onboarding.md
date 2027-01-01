@@ -156,7 +156,7 @@ src/fluxdesk_support_agent/
   graph.py               the workflow: classify → draft → human review → send → a person checks the public bug report → file bug
   github.py              files a bug as a GitHub issue, once per ticket
   evals.py               scores the whole agent on the test tickets, in LangSmith; exits with an error if a score is too low
-  web.py                 the review page, and `/inbound` for Resend: takes emails in, at most five a day for one sender, one lock per ticket, a person sends or rejects, and decides what a public bug report says
+  web.py                 the review page, and `/inbound` for Resend: takes emails in, at most five a day for one sender, lists the addresses claimed by emails that failed the sender check, one lock per ticket, a person sends or rejects, and decides what a public bug report says
   templates/inbox.html   that page
   cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply

@@ -120,7 +120,7 @@ def customers() -> list:
         return [c for (c,) in db.execute("SELECT customer FROM tickets").fetchall()]
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/report"), ("POST", "/retry"), ("POST", "/seen")])
+@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/report"), ("POST", "/retry"), ("POST", "/seen"), ("POST", "/failed-seen")])
 def test_nothing_opens_without_the_password(client, method, path) -> None:
     for auth in (None, ("reviewer", "wrong"), ("reviewer", "")):
         client.auth = auth
@@ -377,9 +377,9 @@ class Inbox:
             raise self.errors.pop(0)
         return self.raw, self.dmarc
 
-    def deliver(self, raw: bytes | None = None, dmarc: str = "pass", sender: str = ADDRESS, kind: str = "email.received", secret: str = SECRET) -> int:
+    def deliver(self, raw: bytes | None = None, dmarc: str = "pass", sender: str = ADDRESS, kind: str = "email.received", secret: str = SECRET, email_id: str = "e-1") -> int:
         self.raw, self.dmarc = raw or email(), dmarc
-        body = json.dumps({"type": kind, "data": {"email_id": "e-1", "from": sender}}).encode()
+        body = json.dumps({"type": kind, "data": {"email_id": email_id, "from": sender}}).encode()
         now = str(int(time.time()))
         right = hmac.digest(b64decode(secret.removeprefix("whsec_")), f"m1.{now}.".encode() + body, "sha256")
         headers = {"svix-id": "m1", "svix-timestamp": now, "svix-signature": "v1," + b64encode(right).decode()}
@@ -552,6 +552,89 @@ def test_the_limit_counts_only_the_last_24_hours(office, client, inbox) -> None:
         db.execute("UPDATE tickets SET received = received - interval '25 hours'")
     send_many(inbox, 1, start=50)
     until(lambda: office.drafts == DAILY_LIMIT + 1)
+
+
+def claiming(address: str) -> bytes:
+    return email().replace(f"Tom <{ADDRESS}>".encode(), address.encode())
+
+
+def nothing_was_written(office) -> bool:
+    time.sleep(0.1)
+    return rows("id") == [] and not office.drafts and not office.sent
+
+
+def test_the_team_is_told_about_an_email_that_failed_the_sender_check(office, client, inbox) -> None:
+    office.category = "question"
+    assert "failed the sender check" not in page(client)
+    assert inbox.deliver(dmarc="fail") == 202
+    text = page(client)
+    assert "1 email failed the sender check" in text and f"Claims to be from {ADDRESS}" in text
+    assert "Nothing is waiting" not in text and CARD not in text
+    assert nothing_was_written(office)
+
+
+def test_the_same_failed_email_twice_counts_once_even_after_done(office, client, inbox) -> None:
+    for _ in range(2):
+        assert inbox.deliver(dmarc="fail") == 202
+    assert "1 email failed" in page(client)
+    press_done(client)
+    assert inbox.deliver(dmarc="fail") == 202
+    assert "failed the sender check" not in page(client)
+    assert nothing_was_written(office)
+
+
+def test_a_flood_of_failed_emails_is_one_short_notice_and_uses_up_nobodys_limit(office, client, inbox) -> None:
+    for i in range(web.MOST_SHOWN + 5):
+        assert inbox.deliver(claiming(f"c{i}@coastline.example"), "fail", email_id=f"e-{i}") == 202
+    for i in range(DAILY_LIMIT + 1):
+        assert inbox.deliver(dmarc="fail", email_id=f"tom-{i}") == 202
+    text = page(client)
+    assert f"{web.MOST_SHOWN + DAILY_LIMIT + 6} emails failed the sender check" in text
+    assert text.count("failed the sender check") == 1
+    assert text.count("Claims to be from") == web.MOST_SHOWN and "and 6 more" in text
+    assert nothing_was_written(office)
+
+    inbox.deliver()
+    until(lambda: office.drafts == 1)
+    assert rows("over_limit") == [(False,)]
+
+
+@pytest.mark.parametrize(("address", "shown"), [
+    ("<script>x</script>@b.example", "&lt;script"),
+    ("a\u202eb@b.example", "Claims to be from ab@b.example"),
+    ("a" * 300 + "@b.example", "a" * 300 + "@b.example"),
+])
+def test_a_strange_claimed_address_is_shown_safely(office, client, inbox, address, shown) -> None:
+    assert inbox.deliver(claiming(f'"{address}"' if "<" in address else address), "fail") == 202
+    text = page(client)
+    assert shown in text and "<script" not in text and "\u202e" not in text
+    assert nothing_was_written(office)
+
+
+def press_done(client, **fields) -> None:
+    newest = re.search(r'action="/failed-seen">\s*<input type="hidden" name="newest" value="([^"]+)"', page(client))[1]
+    assert client.post("/failed-seen", data={"newest": newest} | fields, auth=LOGIN, follow_redirects=False).status_code == 303
+
+
+def test_done_hides_only_the_failed_emails_that_were_on_the_page_and_forgets_the_address(office, client, inbox) -> None:
+    inbox.deliver(dmarc="fail")
+    newest = re.search(r'name="newest" value="([^"]+)"', page(client))[1]
+    inbox.deliver(claiming("ann@b.example"), "fail", email_id="e-2")
+    press_done(client, newest=newest)
+    text = page(client)
+    assert "1 email failed" in text and "ann@b.example" in text and ADDRESS not in text
+    with psycopg.connect(TEST_DB) as db:
+        assert db.execute("SELECT claimed FROM failed_checks ORDER BY received").fetchall() == [(None,), ("ann@b.example",)]
+    assert nothing_was_written(office)
+
+
+def test_a_failed_email_is_forgotten_after_30_days(office, client, inbox) -> None:
+    inbox.deliver(dmarc="fail")
+    with psycopg.connect(TEST_DB) as db:
+        db.execute("UPDATE failed_checks SET received = received - interval '31 days'")
+    assert "failed the sender check" not in page(client)
+    with psycopg.connect(TEST_DB) as db:
+        assert db.execute("SELECT count(*) FROM failed_checks").fetchone() == (0,)
 
 
 def test_the_sender_stays_only_as_a_keyed_hash(office, client) -> None:

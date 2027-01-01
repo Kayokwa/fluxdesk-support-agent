@@ -22,6 +22,21 @@
 </head>
 <body>
 <h1>Support inbox</h1>
+{% if failed %}
+{% set f = failed[0] %}
+<article>
+  <h2>{{ f.emails }} {{ "email" if f.emails == 1 else "emails" }} failed the sender check</h2>
+  <p class="warning">{{ "It" if f.emails == 1 else "They" }} got no answer. The newest arrived on {{ f.arrived }} UTC. The address may be faked, but a real customer fails too if their domain is set up badly. Read {{ "it" if f.emails == 1 else "them" }} in Resend before you answer anyone.</p>
+  <ul class="meta">
+    {% for row in failed %}<li>Claims to be from {{ row.claimed }}</li>
+    {% endfor %}{% if f.addresses > failed | length %}<li>and {{ f.addresses - failed | length }} more</li>{% endif %}
+  </ul>
+  <form method="post" action="/failed-seen">
+    <input type="hidden" name="newest" value="{{ f.newest.isoformat() }}">
+    <button>Done</button>
+  </form>
+</article>
+{% endif %}
 {% for o in over_limit %}
 <article>
   <h2>Over today's limit: {{ o.customer }}</h2>
@@ -76,7 +91,7 @@
   {% endif %}
 </article>
 {% else %}
-{% if not over_limit %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not over_limit and not failed %}<p>Nothing is waiting for you.</p>{% endif %}
 {% endfor %}
 </body>
 </html>
