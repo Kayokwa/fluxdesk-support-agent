@@ -20,6 +20,7 @@ from fluxdesk_support_agent import web
 from fluxdesk_support_agent.channels.email import ticket_from_email
 from fluxdesk_support_agent.cli import CHECKPOINT_DB
 from fluxdesk_support_agent.schemas import Classification
+from fluxdesk_support_agent.web import DAILY_LIMIT
 
 PASSWORD = "a-long-test-password"
 LOGIN = ("reviewer", PASSWORD)
@@ -479,67 +480,78 @@ def send_many(inbox, count: int, start: int = 0) -> None:
     assert set(codes) == {202}
 
 
-def test_one_sender_gets_ten_answers_a_day_and_the_team_is_told_about_the_rest(office, client, inbox) -> None:
-    send_many(inbox, 13)
-    until(lambda: page(client).count("Send reply") == 10)
-    assert office.drafts == 10
+def test_the_fifth_email_is_answered_and_the_sixth_only_gets_a_notice(office, client, inbox) -> None:
+    send_many(inbox, 5)
+    until(lambda: page(client).count("Send reply") == 5)
+    assert "Over today's limit" not in page(client)
+
+    send_many(inbox, 1, start=5)
+    text = page(client)
+    assert f"Over today's limit: {ADDRESS}" in text and "1 email from this sender got no answer, because we answer at most 5" in text
+    assert text.count("Send reply") == 5 and office.drafts == 5
+
+
+def test_one_sender_gets_a_few_answers_a_day_and_the_team_is_told_about_the_rest(office, client, inbox) -> None:
+    send_many(inbox, DAILY_LIMIT + 3)
+    until(lambda: page(client).count("Send reply") == DAILY_LIMIT)
+    assert office.drafts == DAILY_LIMIT
     text = page(client)
     assert f"Over today's limit: {ADDRESS}" in text and "3 emails from this sender got no answer" in text
     assert [t for t, over in rows("ticket, over_limit") if over] == [{}] * 3
 
     other = email("<o@b.example>").replace(ADDRESS.encode(), b"ann@b.example")
     assert client.post("/emails", content=other, auth=LOGIN).status_code == 202
-    until(lambda: office.drafts == 11)
+    until(lambda: office.drafts == DAILY_LIMIT + 1)
 
 
 def test_forged_emails_do_not_use_up_the_real_senders_limit(office, client, inbox) -> None:
-    for i in range(11):
+    for i in range(DAILY_LIMIT + 1):
         # Python reads the name as the address, and Resend doesn't.
         raw = email(f"<f{i}@attacker.example>").replace(f"Tom <{ADDRESS}>".encode(), f"{ADDRESS} <x@attacker.example>".encode())
         assert inbox.deliver(raw, sender="x@attacker.example") == 202
-    assert [over for (over,) in rows("over_limit")] == [False] * 10 + [True]
+    assert [over for (over,) in rows("over_limit")] == [False] * DAILY_LIMIT + [True]
     assert inbox.deliver(email("<real@coastline.example>")) == 202
     assert rows("verified, over_limit")[-1] == (True, False)
 
 
-def test_emails_that_arrive_together_cannot_all_be_the_tenth(office, client, inbox) -> None:
+def test_emails_that_arrive_together_cannot_all_be_the_last(office, client, inbox) -> None:
     with psycopg.connect(TEST_DB) as db:
         db.execute("CREATE FUNCTION slowly() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.05); RETURN NEW; END'")
         db.execute("CREATE TRIGGER slowly BEFORE INSERT ON tickets FOR EACH ROW EXECUTE FUNCTION slowly()")
-    send_many(inbox, 14)
+    send_many(inbox, DAILY_LIMIT + 4)
     assert len([1 for (over,) in rows("over_limit") if over]) == 4
 
 
 def test_the_notice_goes_away_only_for_the_emails_that_were_on_the_page(office, client, inbox) -> None:
-    send_many(inbox, 12)
+    send_many(inbox, DAILY_LIMIT + 2)
     fields = dict(re.findall(r'name="(sender|newest)" value="([^"]+)"', page(client)))
     send_many(inbox, 1, start=50)
     assert client.post("/seen", data=fields, auth=LOGIN, follow_redirects=False).status_code == 303
     assert "1 email from this sender got no answer" in page(client)
     assert client.post("/seen", data=fields).status_code == 401
     assert len([c for c, over in rows("customer, over_limit") if over and c]) == 1
-    # The ten that are waiting for a person stay.
-    assert len([c for c, over in rows("customer, over_limit") if not over and c]) == 10
+    # The ones that are waiting for a person stay.
+    assert len([c for c, over in rows("customer, over_limit") if not over and c]) == DAILY_LIMIT
 
 
 def test_an_email_over_the_limit_is_never_drafted_not_even_after_a_restart(office, client, inbox) -> None:
-    send_many(inbox, 11)
-    until(lambda: page(client).count("Send reply") == 10)
+    send_many(inbox, DAILY_LIMIT + 1)
+    until(lambda: page(client).count("Send reply") == DAILY_LIMIT)
     over = next(i for i, over in rows("id, over_limit") if over)
     assert web.work_on(over)
     with TestClient(web.app) as again:
         assert "1 email from this sender" in page(again)
     time.sleep(0.2)
-    assert office.drafts == 10
+    assert office.drafts == DAILY_LIMIT
 
 
 def test_the_limit_counts_only_the_last_24_hours(office, client, inbox) -> None:
-    send_many(inbox, 10)
-    until(lambda: office.drafts == 10)
+    send_many(inbox, DAILY_LIMIT)
+    until(lambda: office.drafts == DAILY_LIMIT)
     with psycopg.connect(TEST_DB) as db:
         db.execute("UPDATE tickets SET received = received - interval '25 hours'")
     send_many(inbox, 1, start=50)
-    until(lambda: office.drafts == 11)
+    until(lambda: office.drafts == DAILY_LIMIT + 1)
 
 
 def test_the_sender_stays_only_as_a_keyed_hash(office, client) -> None:

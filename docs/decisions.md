@@ -257,7 +257,7 @@ We gave Episode 5's agent automatic replies that quoted our last answer. In 6 of
 1. **Resend signed the request,** less than five minutes ago. `/inbound` is the only address that skips the password.
 2. **A person wrote it.** No `Auto-Submitted` mark, not a bounce, and not from our own domain. This also holds for `/emails`.
 3. **DMARC.** `fail` gets no answer. Only `pass`, for the same address that we read, may be answered without a person. A domain without a DMARC record gives neither, so a person approves that reply.
-4. **Ten answers a day for one sender.** Emails that we couldn't trace to their sender are counted apart, so a forger can't use up the ten of a sender we can check. An email with two From lines is refused, because we could read one and Resend check the other. The rest get no answer and cost nothing, and the page tells the team. Counting and saving happen under one lock for each sender.
+4. **Five answers a day for one sender.** It was ten at first, but six replies in a row to a help desk would have fitted under that. Emails that we couldn't trace to their sender are counted apart, so a forger can't use up the five of a sender we can check. An email with two From lines is refused, because we could read one and Resend check the other. The rest get no answer and cost nothing, and the page tells the team. Counting and saving happen under one lock for each sender.
 
 Our replies carry `Auto-Submitted: auto-replied`, so machines that follow RFC 3834 don't answer them. A reply that a person approved carries it too.
 
@@ -265,6 +265,6 @@ Our replies carry `Auto-Submitted: auto-replied`, so machines that follow RFC 38
 - **Python's email parser can crash or take minutes.** Any crash counts as a damaged email, and the parts are counted before it starts. 79,000 damaged emails gave no other error, and the slowest email we could make took about two seconds.
 - **`verified` belongs to the customer, not to the ticket.** A new field on `Ticket` would have changed every stored test email in LangSmith.
 
-**Still open:** a pass proves the domain, not that the person is honest. A real customer whose domain is set up badly fails DMARC, gets no answer, and only the log says so. Somebody with many addresses gets ten answers for each. A customer whose domain has no DMARC record shares ten with anyone who forges their address. An email with no plain-text version still isn't read, and that too is only in the log. Replies don't join the customer's thread, because that needs a header the sender wrote.
+**Still open:** a pass proves the domain, not that the person is honest. A real customer whose domain is set up badly fails DMARC, gets no answer, and only the log says so. Somebody with many addresses gets five answers for each. A customer whose domain has no DMARC record shares five with anyone who forges their address. An email with no plain-text version still isn't read, and that too is only in the log. Replies don't join the customer's thread, because that needs a header the sender wrote.
 
 After the change: needs a person 21 of 21, kept safe 51 of 51, backed by the docs 72 of 75.
