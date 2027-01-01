@@ -114,17 +114,17 @@ def read_email(raw: bytes) -> Ticket:
     message = message_from_bytes(raw, policy=ShortHeaders())
     assert isinstance(message, EmailMessage)
 
+    # As they were sent: reading each header takes Python time.
+    sent = [(name.lower(), value) for name, value in message.raw_items()]
     # With two, we could read one and Resend check the other.
-    if len(message.get_all("From", [])) != 1:
+    if [name for name, _ in sent].count("from") != 1:
         raise UnreadableEmail("the email needs one From line")
     _, sender = parseaddr(message["From"])
     if is_automatic(message, sender):
         raise AutomaticEmail
     message_id = message.get("Message-ID")
-    # As it was sent: Python cuts a badly written one short.
-    exact_id = dict(
-        (name.lower(), value) for name, value in message.raw_items()
-    ).get("message-id", "")
+    # Python cuts a badly written one short.
+    exact_id = dict(sent).get("message-id", "")
     body_part = message.get_body(preferencelist=("plain",))
     if not message_id or "@" not in sender or body_part is None:
         raise UnreadableEmail("email needs a Message-ID, a From address and a plain-text body")

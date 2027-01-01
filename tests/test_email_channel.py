@@ -111,6 +111,14 @@ def test_an_email_with_two_from_lines_is_refused() -> None:
         ticket_from_email(b"From: x@attacker.example\n" + MULTIPART)
 
 
+def test_many_long_from_lines_are_counted_without_reading_them() -> None:
+    line = b"From: " + b"(a) " * 2400 + b"a@b.example\n"
+    started = time.perf_counter()
+    with pytest.raises(UnreadableEmail):
+        ticket_from_email(line * 200 + b"Message-ID: <a@b>\n\nhello\n")
+    assert time.perf_counter() - started < 2
+
+
 def test_no_part_of_an_email_reaches_the_model_uncut() -> None:
     raw = b"Message-ID: <a@b>\nFrom: a@b.example\nSubject: " + b"word " * 1_500 + b"\n\nhello\n"
     assert email.MAX_SUBJECT - 10 < len(ticket_from_email(raw).subject) <= email.MAX_SUBJECT
