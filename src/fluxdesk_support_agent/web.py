@@ -123,7 +123,8 @@ async def login_first(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
-    if request.url.path == "/inbound":
+    # Not request.url: in older Starlette a made-up Host could change it.
+    if request.scope["path"] == "/inbound":
         return await call_next(request)  # it checks a signature instead
     try:
         login(request, await HTTPBasic()(request))

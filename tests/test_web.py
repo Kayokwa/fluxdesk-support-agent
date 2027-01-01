@@ -417,6 +417,13 @@ def test_inbound_opens_only_with_resends_signature(office, client, inbox) -> Non
     assert rows("id") == [] and not office.drafts
 
 
+@pytest.mark.parametrize("host", ["x/inbound?", "x/inbound#", "x/inbound"])
+@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/seen")])
+def test_a_made_up_host_does_not_skip_the_password(client, method, path, host) -> None:
+    client.auth = None
+    assert client.request(method, path, headers={"Host": host}).status_code == 401
+
+
 def test_an_email_we_cannot_trace_to_its_sender_waits_for_a_person(office, client, inbox) -> None:
     office.category = "question"
     for i, (dmarc, sender) in enumerate([("gray", ADDRESS), ("unknown", ADDRESS), ("pass", "someone@attacker.example")]):
