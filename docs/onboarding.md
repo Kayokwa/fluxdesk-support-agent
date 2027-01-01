@@ -79,6 +79,8 @@ terraform plan     # read what it will create
 terraform apply
 ```
 
+If it says "Size is not available in this region", put another `region` in `infra/main.tf`, such as `lon1`, and apply again.
+
 Where you bought the domain, add three NS records for `support`: `ns1.digitalocean.com`, `ns2.digitalocean.com` and `ns3.digitalocean.com`.
 
 **3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD`, `REVIEW_PASSWORD` and the three values from "Connect real email" set. Make each password with `openssl rand -hex 16`: anyone can try to log in, as often as they like. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:

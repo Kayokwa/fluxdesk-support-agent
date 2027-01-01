@@ -23,7 +23,7 @@ resource "digitalocean_ssh_key" "me" {
 
 resource "digitalocean_droplet" "server" {
   name     = "fluxdesk"
-  region   = "fra1"
+  region   = "ams3"
   size     = "s-1vcpu-2gb"
   image    = "ubuntu-24-04-x64"
   backups  = true
