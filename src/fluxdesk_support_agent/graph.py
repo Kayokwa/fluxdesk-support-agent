@@ -34,6 +34,7 @@ class SupportState(TypedDict, total=False):
 class Customer:
     # Passed in on every run, never saved in a checkpoint.
     email: str
+    verified: bool = True  # we know that they sent it
 
 
 class Review(BaseModel):
@@ -50,14 +51,16 @@ def classify_ticket(state: SupportState) -> SupportState:
 
 
 def write_draft(
-    state: SupportState,
+    state: SupportState, runtime: Runtime[Customer]
 ) -> Command[Literal["human_review", "send_reply"]]:
     draft = draft_reply(
         state["ticket"],
         is_bug=state["classification"].goes_to_github,
         on_token=get_stream_writer(),
     )
-    review = needs_review(state["classification"], draft)
+    review = not runtime.context.verified or needs_review(
+        state["classification"], draft
+    )
     return Command(
         update={"draft": draft},
         goto="human_review" if review else "send_reply",

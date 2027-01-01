@@ -22,6 +22,17 @@
 </head>
 <body>
 <h1>Support inbox</h1>
+{% for o in over_limit %}
+<article>
+  <h2>Over today's limit: {{ o.customer }}</h2>
+  <p class="warning">{{ o.emails }} {{ "email" if o.emails == 1 else "emails" }} from this sender got no answer, because we answer at most {{ limit }} in 24 hours. Read {{ "it" if o.emails == 1 else "them" }} where your email arrives, and reply from there.</p>
+  <form method="post" action="/seen">
+    <input type="hidden" name="sender" value="{{ o.sender }}">
+    <input type="hidden" name="newest" value="{{ o.newest.isoformat() }}">
+    <button>Done</button>
+  </form>
+</article>
+{% endfor %}
 {% for t in tickets %}
 <article>
   <h2>{{ t.ticket.subject or "(no subject)" }}</h2>
@@ -41,6 +52,7 @@
     <button name="action" value="skip" formnovalidate>Don't post</button>
   </form>
   {% elif t.waiting %}
+  {% if not t.verified %}<p class="warning">We couldn't check who sent this. The address may belong to somebody else.</p>{% endif %}
   {% if t.bad_citations %}<p class="warning">These sources don't exist: {{ t.bad_citations | join(", ") }}</p>{% endif %}
   {% if t.new_sites %}<p class="warning">These sites aren't in our docs: {{ t.new_sites | join(", ") }}</p>{% endif %}
   {% if not t.cited %}<p class="warning">This reply names no source.</p>{% endif %}
@@ -64,7 +76,7 @@
   {% endif %}
 </article>
 {% else %}
-<p>Nothing is waiting for you.</p>
+{% if not over_limit %}<p>Nothing is waiting for you.</p>{% endif %}
 {% endfor %}
 </body>
 </html>

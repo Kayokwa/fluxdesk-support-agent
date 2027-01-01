@@ -19,7 +19,7 @@ prepare() {
 switch_to() {
   git checkout --quiet --detach "$1" &&
     VERSION=$1 compose up --detach --no-build --no-deps --wait \
-      postgres mailpit app caddy
+      postgres app caddy
 }
 
 remove_image() {

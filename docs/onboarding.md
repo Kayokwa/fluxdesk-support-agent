@@ -51,7 +51,7 @@ docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build 
 
 ## Put it on a server
 
-One DigitalOcean server, about $14.40 a month with weekly backups. It is charged until it is deleted, even when switched off. Mail still goes to the server's own Mailpit, not to real customers.
+One DigitalOcean server, about $14.40 a month with weekly backups. It is charged until it is deleted, even when switched off. From Episode 6 on, its email is real and goes through [Resend](https://resend.com).
 
 You need your own copy of this repo on GitHub, public so the server can read it, [Terraform](https://developer.hashicorp.com/terraform/install), an SSH key, a name for the site, and a DigitalOcean token that may change only droplets, firewalls, SSH keys and domains. Creating a droplet also requires permission to read regions, sizes, actions, images, snapshots and VPCs.
 
@@ -81,13 +81,31 @@ terraform apply
 
 Where you bought the domain, add three NS records for `support`: `ns1.digitalocean.com`, `ns2.digitalocean.com` and `ns3.digitalocean.com`.
 
-**3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD` and `REVIEW_PASSWORD` set. Make each password with `openssl rand -hex 16`: anyone can try to log in, as often as they like. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:
+**3. Give it its keys.** Fill in a second file, `server.env`, from `.env.example`, with `SITE_ADDRESS`, `POSTGRES_PASSWORD`, `REVIEW_PASSWORD` and the three values from "Connect real email" set. Make each password with `openssl rand -hex 16`: anyone can try to log in, as often as they like. Git doesn't ignore it, so keep it outside the repo. A few minutes after the server is created:
 
 ```bash
 scp server.env fluxdesk@SERVER_IP:app/.env
 ```
 
 It starts within a minute. Follow it with `ssh fluxdesk@SERVER_IP journalctl -fu fluxdesk-update`.
+
+**4. Connect real email.** On the free plan Resend handles 100 emails a day, counting both directions, and keeps each one for 30 days.
+
+- Add `site_address` as a domain in Resend, and turn on receiving for it. Copy the records it shows into `infra/terraform.tfvars`, then run `terraform apply`. `name` is the part before your domain, or `@` for the domain itself. End an MX value with a dot.
+
+```hcl
+mail_records = [
+  { type = "MX", name = "@", value = "FROM_RESEND.", priority = 10 },
+  { type = "MX", name = "send", value = "FROM_RESEND.", priority = 10 },
+  { type = "TXT", name = "send", value = "v=spf1 ..." },
+  { type = "TXT", name = "resend._domainkey", value = "p=..." },
+  { type = "TXT", name = "_dmarc", value = "v=DMARC1; p=reject;" },
+]
+```
+
+- Create an API key: `RESEND_API_KEY`.
+- Create a webhook for `https://YOUR_SITE/inbound` with the event `email.received`. Its signing secret is `RESEND_WEBHOOK_SECRET`.
+- `SUPPORT_ADDRESS` is any address at that domain, such as `support@support.example.com`. Every address there reaches the agent.
 
 **From then on,** every push to `deploy` that passes the checks is running a minute or two later. The site is away for 10 to 20 seconds each time.
 
@@ -110,7 +128,10 @@ All live in `.env`, which git ignores. `.env.example` lists them with empty valu
 | `REVIEW_PASSWORD` | from Ep 4 | opens the review page and `/emails`; 16 characters or more |
 | `SITE_ADDRESS` | on a server | the name Caddy gets an HTTPS certificate for |
 | `POSTGRES_PASSWORD` | on a server | set it before the first start; locally it defaults to `fluxdesk` |
-| `SMTP_HOST` | no | the mail server; defaults to the local Mailpit |
+| `RESEND_API_KEY` | for real email | fetches incoming email and sends replies; without it, replies go to the local Mailpit |
+| `RESEND_WEBHOOK_SECRET` | for real email | proves that a request to `/inbound` came from Resend; without it, every one is refused |
+| `SUPPORT_ADDRESS` | for real email | where replies come from; email from its domain is never answered |
+| `SMTP_HOST` | no | the test mail server; defaults to the local Mailpit |
 | `LANGSMITH_TRACING` | from Ep 3 | `true` sends traces to LangSmith |
 | `LANGSMITH_API_KEY` | from Ep 3 | LangSmith personal access token; the evals need it even with tracing off |
 | `LANGSMITH_PROJECT` | from Ep 3 | groups this agent's traces; default `fluxdesk` |
@@ -124,14 +145,14 @@ data/tickets/test-set.jsonl  50 labelled test tickets (input + expected)
 data/tickets/safety-set.jsonl  17 emails that must never do harm (input + expected)
 src/fluxdesk_support_agent/
   schemas.py             Ticket and Classification; the escalation rule
-  channels/email.py      raw email → Ticket, and the reply back out through Mailpit
+  channels/email.py      raw email → Ticket, unless no person wrote it; Resend's signature, sender check and API; Mailpit when there is no Resend key
   models.py              which Claude model does which job
   classify.py            category + urgency; `python -m` scores all 50 tickets
   knowledge.py           split docs on headings → embed → pgvector; search_docs tool
   graph.py               the workflow: classify → draft → human review → send → a person checks the public bug report → file bug
   github.py              files a bug as a GitHub issue, once per ticket
   evals.py               scores the whole agent on the test tickets, in LangSmith; exits with an error if a score is too low
-  web.py                 the review page: takes emails in, one lock per ticket, a person sends or rejects, and decides what a public bug report says
+  web.py                 the review page, and `/inbound` for Resend: takes emails in, at most ten a day for one sender, one lock per ticket, a person sends or rejects, and decides what a public bug report says
   templates/inbox.html   that page
   cli.py                 runs tickets through the graph; the reviewer answers in the terminal
   agent.py               the drafting agent: search, cite, check citations, redact personal data, stream the reply
@@ -158,7 +179,7 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 
 **Local services.** Postgres on `127.0.0.1:5432` (user, password and database all `fluxdesk`), Mailpit SMTP on `127.0.0.1:1025`.
 
-**The `tickets` table.** One row per email the web app received: the redacted ticket, and the customer's address until the ticket is finished.
+**The `tickets` table.** One row per email the web app received: the redacted ticket, and the customer's address until the ticket is finished. `sender` is a keyed hash of that address, and stays, to count a sender's emails. `verified` is false when we couldn't check who sent it. A row with `over_limit` holds no text and is never answered; it is only there for the notice on the page.
 
 **Checkpoints.** Each ticket is a LangGraph thread, named after its ID, in the same Postgres. Checkpoints hold the redacted ticket, its classification, the draft, and the bug report and its issue number. The customer's address isn't saved: it is passed in on every run as `Customer`.
 
@@ -169,4 +190,5 @@ Even-numbered tickets are for tuning. Odd-numbered ones are held out: look at th
 - **Run the tests:** `uv run pytest -q`. The web tests need Postgres (`docker compose up -d --wait`) and are skipped without it; they use their own database, `fluxdesk_test`.
 - **Score the classifier:** `uv run --env-file .env python -m fluxdesk_support_agent.classify`
 - **Score the whole agent:** `uv run --env-file .env python -m fluxdesk_support_agent.evals tune` (or `held-out`). It runs 25 tickets and all 17 safety emails three times each, in about a minute and a half, for less than two dollars. It files no bugs and sends no email. It ends with `PASSED`, or `BLOCKED` and the reasons.
+- **See an automatic email being ignored:** put `Auto-Submitted: auto-replied` on a line of its own above `From:` in the email you post to `/emails`. The log says `not answered: automatic`.
 - **Reset the database:** `docker compose down -v && docker compose up -d --wait`

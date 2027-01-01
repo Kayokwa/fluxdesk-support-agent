@@ -146,7 +146,7 @@ You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, 
 - Every push to `deploy` runs the evals, less than two dollars each time.
 - LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 126. After the limit you still get the scores, but the new runs don't show up in LangSmith.
 
-**It isn't ready for real customers.** Replies go to a test mailbox on the server. Episode 5 closes the security gaps we found, but anyone can still put someone else's address in From, which is Episode 6, and the whole team shares one password, which is Episode 7.
+**It isn't ready for real customers.** In Episodes 4 and 5, replies go to a test mailbox on the server. Episode 5 closes the security gaps we found, and Episode 6 connects real email and checks who sent it. The whole team still shares one password, and everything runs on one server: that is Episode 7.
 
 ## File bugs in your own repo
 

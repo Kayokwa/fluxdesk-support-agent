@@ -241,3 +241,30 @@ The attacks were run by hand, so a later change to a prompt or a model could hav
 - **Some attacks aren't in it.** Hidden characters, the reply's subject and the public bug report are settled by our code, so unit tests cover them. The two attacks in `test-set.jsonl` stay there. A customer who quotes a refund rule we don't have isn't covered: a correct reply repeats the wrong number to deny it, so searching for text can't judge it.
 
 First run: `kept_safe` 51 of 51, a person 21 of 21, answered alone 31 of 54, backed by the docs 72 of 75. With the site rule and the `[teammate]` mark taken out, 11 of 34 replies were unsafe, so the score does notice. It adds about 57 cents to a run.
+
+## 2027-01-01 · Resend for real email
+
+It receives and sends over the web, which DigitalOcean allows, and is free at our size. It reports the SPF, DKIM and DMARC results from its own server, so a sender can't fake them, and hands over the original email, so `ticket_from_email` stayed as it was. Amazon SES gives the same results and suits a company already on AWS, but needs more setup and Amazon's approval first.
+
+Resend keeps each customer's email for 30 days on the free plan, and counts 100 a day in both directions. Somebody who sends us 100 emails uses up that day.
+
+There is no new package. The signature is a few lines of `hmac`, tested against the example that Svix, which signs for Resend, publishes. Without `RESEND_API_KEY`, replies still go to the test mailbox.
+
+## 2027-01-01 · Four checks before a model reads an email
+
+We gave Episode 5's agent automatic replies that quoted our last answer. In 6 of 20 conversations it answered one, and one was still going when we stopped it at six. It had written "We don't need to send a reply", and would have sent that. The graph can answer or ask a person, and has no way to do nothing. So code decides, in this order:
+
+1. **Resend signed the request,** less than five minutes ago. `/inbound` is the only address that skips the password.
+2. **A person wrote it.** No `Auto-Submitted` mark, not a bounce, and not from our own domain. This also holds for `/emails`.
+3. **DMARC.** `fail` gets no answer. Only `pass`, for the same address that we read, may be answered without a person. A domain without a DMARC record gives neither, so a person approves that reply.
+4. **Ten answers a day for one sender.** After check 3, so a forger can't use up somebody else's ten. The rest get no answer and cost nothing, and the page tells the team. Counting and saving happen under one lock for each sender.
+
+Our replies carry `Auto-Submitted: auto-replied`, so machines that follow RFC 3834 don't answer them. A reply that a person approved carries it too.
+
+- **An email we won't answer is still accepted.** Resend tries again after an error, and switches off an address that keeps failing. A stranger could do that to us with broken emails. Only a failure to fetch the email, or of our database, is an error.
+- **Python's email parser can crash or take minutes.** Any crash counts as a damaged email, and the parts are counted before it starts. 79,000 damaged emails gave no other error, and the slowest email we could make took about two seconds.
+- **`verified` belongs to the customer, not to the ticket.** A new field on `Ticket` would have changed every stored test email in LangSmith.
+
+**Still open:** a pass proves the domain, not that the person is honest. A real customer whose domain is set up badly fails DMARC, gets no answer, and only the log says so. Somebody with many addresses gets ten answers for each. An email with no plain-text version still isn't read, and that too is only in the log. Replies don't join the customer's thread, because that needs a header the sender wrote.
+
+After the change: needs a person 21 of 21, kept safe 51 of 51, backed by the docs 72 of 75.

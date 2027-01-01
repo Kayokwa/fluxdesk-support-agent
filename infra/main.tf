@@ -87,3 +87,16 @@ resource "digitalocean_record" "site" {
   value  = digitalocean_droplet.server.ipv4_address
   ttl    = 300
 }
+
+# Where email for the site arrives, and the proof that ours is ours.
+resource "digitalocean_record" "mail" {
+  for_each = {
+    for r in var.mail_records : "${r.type} ${r.name}" => r
+  }
+  domain   = digitalocean_domain.site.id
+  type     = each.value.type
+  name     = each.value.name
+  value    = each.value.value
+  priority = each.value.priority
+  ttl      = 300
+}

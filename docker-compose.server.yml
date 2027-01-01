@@ -9,14 +9,12 @@ x-agent: &agent
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://fluxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/fluxdesk
-    SMTP_HOST: mailpit
+    RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY in .env}
+    RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:?set RESEND_WEBHOOK_SECRET in .env}
+    SUPPORT_ADDRESS: ${SUPPORT_ADDRESS:?set SUPPORT_ADDRESS in .env}
 
 services:
   postgres:
-    restart: unless-stopped
-    logging: *logging
-
-  mailpit:
     restart: unless-stopped
     logging: *logging
 

@@ -29,6 +29,24 @@ variable "repo" {
   }
 }
 
+variable "mail_records" {
+  description = "The DNS records Resend shows for your domain"
+  type = list(object({
+    type     = string
+    name     = string
+    value    = string
+    priority = optional(number)
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for r in var.mail_records : contains(["MX", "TXT"], r.type)
+    ])
+    error_message = "Each record is an MX or a TXT record."
+  }
+}
+
 variable "ssh_public_key_file" {
   type    = string
   default = "~/.ssh/id_ed25519.pub"

@@ -47,12 +47,15 @@ jobs:
           SITE_ADDRESS=localhost
           POSTGRES_PASSWORD=$(openssl rand -hex 16)
           REVIEW_PASSWORD=$(openssl rand -hex 16)
+          RESEND_API_KEY=not-used-here
+          RESEND_WEBHOOK_SECRET=not-used-here
+          SUPPORT_ADDRESS=support@fluxdesk.example
           END
       # No web server: GitHub's machine may already be using its ports.
       - name: Start the agent as the server does
         run: >
           docker compose -f docker-compose.yml -f docker-compose.server.yml
-          up --detach --build --wait app mailpit
+          up --detach --build --wait app
       - name: Check the web server's settings
         run: >
           docker compose -f docker-compose.yml -f docker-compose.server.yml

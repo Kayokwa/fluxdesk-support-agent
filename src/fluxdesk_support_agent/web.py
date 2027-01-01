@@ -1,8 +1,11 @@
+import hmac
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from secrets import compare_digest
 from traceback import format_tb
@@ -11,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import psycopg
-from fastapi import Body, FastAPI, Form, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -24,7 +27,14 @@ from psycopg_pool import ConnectionPool
 from starlette.datastructures import Headers
 
 from fluxdesk_support_agent.agent import CITATION, unknown_citations, unknown_sites
-from fluxdesk_support_agent.channels.email import ticket_from_email
+from fluxdesk_support_agent.channels.email import (
+    AutomaticEmail,
+    UnreadableEmail,
+    check_sender,
+    fetch_email,
+    signed_by_resend,
+    ticket_from_email,
+)
 from fluxdesk_support_agent.cli import CHECKPOINT_DB
 from fluxdesk_support_agent.graph import Customer, Report, Review, build_graph
 from fluxdesk_support_agent.models import redact_ticket
@@ -33,14 +43,23 @@ from fluxdesk_support_agent.schemas import Ticket
 log = logging.getLogger("uvicorn.error")
 pages = Jinja2Templates(Path(__file__).parent / "templates")
 
+DAILY_LIMIT = 10  # emails answered for one sender in 24 hours
+MAX_NOTICE = 1_000_000
+UNREADABLE = (UnreadableEmail, psycopg.DataError)
+
 # customer is the address to reply to, erased when the ticket is finished.
+# sender is a keyed hash of it, which stays, to count a sender's emails.
 TABLE = """
 CREATE TABLE IF NOT EXISTS tickets (
     id text PRIMARY KEY,
     customer text,
     ticket jsonb NOT NULL,
     received timestamptz NOT NULL DEFAULT now()
-)"""
+);
+ALTER TABLE tickets
+    ADD COLUMN IF NOT EXISTS sender text,
+    ADD COLUMN IF NOT EXISTS verified boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS over_limit boolean NOT NULL DEFAULT false"""
 
 
 def login(request: Request, user: HTTPBasicCredentials) -> None:
@@ -104,6 +123,8 @@ async def login_first(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
+    if request.url.path == "/inbound":
+        return await call_next(request)  # it checks a signature instead
     try:
         login(request, await HTTPBasic()(request))
     except HTTPException as refused:
@@ -113,22 +134,79 @@ async def login_first(
 
 @app.post("/emails", status_code=202)
 def receive(raw: Annotated[bytes, Body(media_type="message/rfc822")]) -> None:
+    # Whoever has the password vouches for the sender.
+    try:
+        take_in(ticket_from_email(raw), verified=True)
+    except AutomaticEmail:
+        log.info("not answered: automatic")
+    except UNREADABLE as error:
+        raise HTTPException(400, "unreadable email") from error
+
+
+async def notice(request: Request) -> dict:
+    body = b""
+    async for piece in request.stream():
+        body += piece
+        if len(body) > MAX_NOTICE:
+            raise HTTPException(413)
+    if not signed_by_resend(request.headers, body):
+        raise HTTPException(401)
+    return json.loads(body)
+
+
+@app.post("/inbound", status_code=202)
+def inbound(event: Annotated[dict, Depends(notice)]) -> None:
+    if event["type"] != "email.received":
+        return
+    email_id = event["data"]["email_id"]
+    address = event["data"]["from"]
+    try:
+        raw, dmarc = fetch_email(email_id)
+    except (OSError, httpx.HTTPError) as error:
+        # An error makes Resend try again later.
+        log_failure(email_id, error)
+        raise HTTPException(502) from None
+    # No errors from here: trying again can't help, and Resend
+    # switches off an address that keeps failing.
     try:
         ticket = ticket_from_email(raw)
-        with psycopg.connect(CHECKPOINT_DB) as db:
-            new = db.execute(
-                "INSERT INTO tickets (id, customer, ticket) "
-                "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
-                [
-                    ticket.id,
-                    ticket.sender,
-                    Jsonb(redact_ticket(ticket).model_dump()),
-                ],
-            )
-    except (ValueError, LookupError, RecursionError, psycopg.DataError) as error:
-        raise HTTPException(400, "unreadable email") from error
+        sender = check_sender(ticket.sender, address, dmarc)
+        if sender == "forged":
+            log.warning("%r not answered: forged", email_id)
+        else:
+            take_in(ticket, verified=sender == "real")
+    except AutomaticEmail:
+        log.info("%r not answered: automatic", email_id)
+    except UNREADABLE as error:
+        log_failure(email_id, error)
+
+
+def take_in(ticket: Ticket, verified: bool) -> None:
+    key = os.environ["REVIEW_PASSWORD"].encode()
+    address = ticket.sender.lower().encode()
+    sender = hmac.new(key, address, "sha256").hexdigest()
+    with psycopg.connect(CHECKPOINT_DB) as db:
+        # One at a time, or two emails could both be the tenth.
+        db.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [sender],
+        )
+        answered = db.execute(
+            "SELECT count(*) FROM tickets WHERE sender = %s "
+            "AND NOT over_limit "
+            "AND received > now() - interval '24 hours'",
+            [sender],
+        ).fetchone()[0]
+        over_limit = answered >= DAILY_LIMIT
+        safe = {} if over_limit else redact_ticket(ticket).model_dump()
+        new = db.execute(
+            "INSERT INTO tickets "
+            "(id, customer, ticket, sender, verified, over_limit) "
+            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+            [ticket.id, ticket.sender, Jsonb(safe), sender, verified, over_limit],
+        )
     # The same email can be delivered twice.
-    if new.rowcount:
+    if new.rowcount and not over_limit:
         app.state.workers.submit(in_background, ticket.id)
 
 
@@ -139,13 +217,14 @@ def work_on(ticket_id: str, answer: Review | Report | None = None) -> bool:
     with psycopg.connect(CHECKPOINT_DB) as db:
         # One at a time: anyone else waits here until we finish.
         row = db.execute(
-            "SELECT customer, ticket FROM tickets WHERE id = %s "
-            "AND customer IS NOT NULL FOR UPDATE",
+            "SELECT customer, ticket, verified FROM tickets "
+            "WHERE id = %s AND customer IS NOT NULL "
+            "AND NOT over_limit FOR UPDATE",
             [ticket_id],
         ).fetchone()
         if row is None:
             return answer is None
-        customer, ticket = row
+        customer, ticket, verified = row
         saved = graph.get_state(config)
         if bool(saved.interrupts) != bool(answer):
             return answer is None
@@ -163,7 +242,7 @@ def work_on(ticket_id: str, answer: Review | Report | None = None) -> bool:
             graph.invoke(
                 work,
                 config,
-                context=Customer(email=customer),
+                context=Customer(email=customer, verified=verified),
                 durability="sync",
             )
         if not graph.get_state(config).next:
@@ -193,14 +272,20 @@ OPEN_TICKETS = """
 WITH idle AS MATERIALIZED (
     SELECT id FROM tickets WHERE customer IS NOT NULL FOR UPDATE SKIP LOCKED
 )
-SELECT id, customer, ticket, id IN (SELECT id FROM idle) AS idle
-FROM tickets WHERE customer IS NOT NULL ORDER BY received"""
+SELECT id, customer, ticket, verified, id IN (SELECT id FROM idle) AS idle
+FROM tickets WHERE customer IS NOT NULL AND NOT over_limit ORDER BY received"""
+
+OVER_LIMIT = """
+SELECT sender, customer, count(*) AS emails, max(received) AS newest
+FROM tickets WHERE customer IS NOT NULL AND over_limit
+GROUP BY sender, customer ORDER BY newest"""
 
 
 @app.get("/", response_class=HTMLResponse)
 def inbox(request: Request):
     with psycopg.connect(CHECKPOINT_DB, row_factory=dict_row) as db:
         tickets = db.execute(OPEN_TICKETS).fetchall()
+        over_limit = db.execute(OVER_LIMIT).fetchall()
     for ticket in tickets:
         saved = app.state.graph.get_state({"configurable": {"thread_id": ticket["id"]}})
         ticket |= saved.values | {"waiting": bool(saved.interrupts), "next": (saved.next or ("classify",))[0]}
@@ -208,7 +293,7 @@ def inbox(request: Request):
             ticket["bad_citations"] = unknown_citations(ticket["draft"])
             ticket["new_sites"] = unknown_sites(ticket["draft"])
             ticket["cited"] = bool(CITATION.search(ticket["draft"]))
-    return pages.TemplateResponse(request, "inbox.html", {"tickets": tickets})
+    return pages.TemplateResponse(request, "inbox.html", {"tickets": tickets, "over_limit": over_limit, "limit": DAILY_LIMIT})
 
 
 @app.post("/review")
@@ -223,7 +308,7 @@ def review(
     answer = Review(approved=action == "send", reply=reply)
     try:
         used = work_on(ticket_id, answer)
-    except OSError as error:
+    except (OSError, httpx.HTTPError) as error:
         # The approval is saved, so trying again sends this same reply.
         log_failure(ticket_id, error)
         used = True
@@ -249,6 +334,18 @@ def report(
         used = True
     if not used:
         raise HTTPException(409, "Someone has already answered this ticket.")
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/seen")
+def seen(sender: Annotated[str, Form()], newest: Annotated[datetime, Form()]) -> RedirectResponse:
+    # Not the ones that arrived after the page was opened.
+    with psycopg.connect(CHECKPOINT_DB) as db:
+        db.execute(
+            "UPDATE tickets SET customer = NULL "
+            "WHERE sender = %s AND over_limit AND received <= %s",
+            [sender, newest],
+        )
     return RedirectResponse("/", status_code=303)
 
 

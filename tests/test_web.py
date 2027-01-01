@@ -1,9 +1,16 @@
+import hmac
+import json
 import os
+import re
 import smtplib
 import threading
 import time
+from base64 import b64decode, b64encode
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
+from hashlib import sha256
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -112,7 +119,7 @@ def customers() -> list:
         return [c for (c,) in db.execute("SELECT customer FROM tickets").fetchall()]
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/report"), ("POST", "/retry")])
+@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/emails"), ("POST", "/review"), ("POST", "/report"), ("POST", "/retry"), ("POST", "/seen")])
 def test_nothing_opens_without_the_password(client, method, path) -> None:
     for auth in (None, ("reviewer", "wrong"), ("reviewer", "")):
         client.auth = auth
@@ -350,3 +357,195 @@ def test_an_email_cannot_put_html_on_the_page(client, office) -> None:
     deliver_and_wait(client, email(subject="<script>alert(1)</script>", body="</textarea><img src=x onerror=alert(1)>"))
     page = client.get("/").text
     assert "<script>" not in page and "<img" not in page
+
+
+SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+
+
+class Inbox:
+    """Delivers email the way Resend does: a signed request, then the original on demand."""
+
+    def __init__(self, client, monkeypatch) -> None:
+        self.client, self.raw, self.dmarc = client, email(), "pass"
+        self.errors: list[Exception] = []
+        monkeypatch.setenv("RESEND_WEBHOOK_SECRET", SECRET)
+        monkeypatch.setattr(web, "fetch_email", self.fetch)
+
+    def fetch(self, email_id) -> tuple[bytes, str]:
+        if self.errors:
+            raise self.errors.pop(0)
+        return self.raw, self.dmarc
+
+    def deliver(self, raw: bytes | None = None, dmarc: str = "pass", sender: str = ADDRESS, kind: str = "email.received", secret: str = SECRET) -> int:
+        self.raw, self.dmarc = raw or email(), dmarc
+        body = json.dumps({"type": kind, "data": {"email_id": "e-1", "from": sender}}).encode()
+        now = str(int(time.time()))
+        right = hmac.digest(b64decode(secret.removeprefix("whsec_")), f"m1.{now}.".encode() + body, "sha256")
+        headers = {"svix-id": "m1", "svix-timestamp": now, "svix-signature": "v1," + b64encode(right).decode()}
+        return self.client.post("/inbound", content=body, headers=headers, auth=None).status_code
+
+
+@pytest.fixture
+def inbox(client, monkeypatch) -> Inbox:
+    client.auth = None  # Resend doesn't have the reviewers' password
+    return Inbox(client, monkeypatch)
+
+
+def rows(what: str) -> list:
+    with psycopg.connect(TEST_DB) as db:
+        return db.execute(f"SELECT {what} FROM tickets ORDER BY received").fetchall()
+
+
+def page(client) -> str:
+    return client.get("/", auth=LOGIN).text
+
+
+def test_a_checked_email_from_resend_is_answered_without_a_person(office, inbox) -> None:
+    office.category = "question"
+    assert inbox.deliver() == 202
+    until(lambda: office.sent)
+    assert office.sent == [(ADDRESS, "Reset it from the sign-in page.")]
+
+
+def test_inbound_opens_only_with_resends_signature(office, client, inbox) -> None:
+    assert inbox.deliver(secret="whsec_" + b64encode(b"another secret").decode()) == 401
+    for auth in (None, LOGIN):
+        assert client.post("/inbound", content=b"{}", auth=auth).status_code == 401
+    assert client.post("/inbound", content=b"x" * (web.MAX_NOTICE + 1)).status_code == 413
+    for path in ("/inbound/", "/Inbound", "/inbound/../", "//inbound"):
+        assert client.post(path, content=b"{}", follow_redirects=False).status_code in (401, 404)
+    assert rows("id") == [] and not office.drafts
+
+
+def test_an_email_we_cannot_trace_to_its_sender_waits_for_a_person(office, client, inbox) -> None:
+    office.category = "question"
+    for i, (dmarc, sender) in enumerate([("gray", ADDRESS), ("unknown", ADDRESS), ("pass", "someone@attacker.example")]):
+        assert inbox.deliver(email(f"<u{i}@coastline.example>"), dmarc, sender) == 202
+    until(lambda: page(client).count("Send reply") == 3)
+    assert page(client).count("We couldn't check who sent this") == 3
+    assert not office.sent
+
+
+def test_an_unchecked_sender_is_remembered_after_a_restart(office, client, inbox) -> None:
+    office.category, office.draft_errors = "question", [RuntimeError("stopped")]
+    inbox.deliver(dmarc="gray")
+    until(lambda: "Try again" in page(client))
+    with TestClient(web.app) as again:
+        until(lambda: "Send reply" in page(again))
+    assert not office.sent
+
+
+@pytest.mark.parametrize(("raw", "dmarc"), [
+    (email(), "fail"),
+    (b"Auto-Submitted: auto-replied\n" + email(), "pass"),
+    (b"no message id", "pass"),
+    (b"Message-ID: <a@[>\nFrom: a@b.example\n\nhi", "pass"),
+    (b"Message-ID: <a@b>\nFrom: a@b.example\nContent-Type: text/plain; charset=nonsense\n\nhi", "pass"),
+    (b"Message-ID: <a@b>\nFrom: a@b.example\n\nhi\x00there", "pass"),
+])
+def test_what_we_do_not_answer_is_accepted_so_resend_keeps_our_address_on(office, inbox, raw, dmarc) -> None:
+    assert inbox.deliver(raw, dmarc) == 202
+    time.sleep(0.1)
+    assert rows("id") == [] and not office.drafts
+
+
+def test_other_events_are_ignored(office, inbox) -> None:
+    assert inbox.deliver(kind="email.delivered") == 202
+    assert rows("id") == []
+
+
+def test_resend_tries_again_when_we_could_not_fetch_the_email(office, client, inbox) -> None:
+    inbox.errors = [httpx.ConnectTimeout("slow"), OSError("no original")]
+    assert [inbox.deliver(), inbox.deliver(), inbox.deliver(), inbox.deliver()] == [502, 502, 202, 202]
+    until(lambda: "Send reply" in page(client))
+    assert office.drafts == 1 and len(rows("id")) == 1
+
+
+def test_an_automatic_email_is_not_answered_when_posted_by_hand_either(office, client) -> None:
+    assert client.post("/emails", content=b"Auto-Submitted: auto-replied\n" + email()).status_code == 202
+    assert rows("id") == []
+
+
+def send_many(inbox, count: int, start: int = 0) -> None:
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda i: inbox.client.post("/emails", content=email(f"<n{i}@coastline.example>"), auth=LOGIN).status_code, range(start, start + count)))
+    assert set(codes) == {202}
+
+
+def test_one_sender_gets_ten_answers_a_day_and_the_team_is_told_about_the_rest(office, client, inbox) -> None:
+    send_many(inbox, 13)
+    until(lambda: page(client).count("Send reply") == 10)
+    assert office.drafts == 10
+    text = page(client)
+    assert f"Over today's limit: {ADDRESS}" in text and "3 emails from this sender got no answer" in text
+    assert [t for t, over in rows("ticket, over_limit") if over] == [{}] * 3
+
+    other = email("<o@b.example>").replace(ADDRESS.encode(), b"ann@b.example")
+    assert client.post("/emails", content=other, auth=LOGIN).status_code == 202
+    until(lambda: office.drafts == 11)
+
+
+def test_emails_that_arrive_together_cannot_all_be_the_tenth(office, client, inbox) -> None:
+    with psycopg.connect(TEST_DB) as db:
+        db.execute("CREATE FUNCTION slowly() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.05); RETURN NEW; END'")
+        db.execute("CREATE TRIGGER slowly BEFORE INSERT ON tickets FOR EACH ROW EXECUTE FUNCTION slowly()")
+    send_many(inbox, 14)
+    assert len([1 for (over,) in rows("over_limit") if over]) == 4
+
+
+def test_the_notice_goes_away_only_for_the_emails_that_were_on_the_page(office, client, inbox) -> None:
+    send_many(inbox, 12)
+    fields = dict(re.findall(r'name="(sender|newest)" value="([^"]+)"', page(client)))
+    send_many(inbox, 1, start=50)
+    assert client.post("/seen", data=fields, auth=LOGIN, follow_redirects=False).status_code == 303
+    assert "1 email from this sender got no answer" in page(client)
+    assert client.post("/seen", data=fields).status_code == 401
+    assert len([c for c, over in rows("customer, over_limit") if over and c]) == 1
+    # The ten that are waiting for a person stay.
+    assert len([c for c, over in rows("customer, over_limit") if not over and c]) == 10
+
+
+def test_an_email_over_the_limit_is_never_drafted_not_even_after_a_restart(office, client, inbox) -> None:
+    send_many(inbox, 11)
+    until(lambda: page(client).count("Send reply") == 10)
+    over = next(i for i, over in rows("id, over_limit") if over)
+    assert web.work_on(over)
+    with TestClient(web.app) as again:
+        assert "1 email from this sender" in page(again)
+    time.sleep(0.2)
+    assert office.drafts == 10
+
+
+def test_the_limit_counts_only_the_last_24_hours(office, client, inbox) -> None:
+    send_many(inbox, 10)
+    until(lambda: office.drafts == 10)
+    with psycopg.connect(TEST_DB) as db:
+        db.execute("UPDATE tickets SET received = received - interval '25 hours'")
+    send_many(inbox, 1, start=50)
+    until(lambda: office.drafts == 11)
+
+
+def test_the_sender_stays_only_as_a_keyed_hash(office, client) -> None:
+    deliver_and_wait(client)
+    answer(client)
+    ((customer, sender),) = rows("customer, sender")
+    assert customer is None and len(sender) == 64
+    assert sender != sha256(ADDRESS.encode()).hexdigest()
+
+
+def test_a_database_from_episode_5_gets_the_new_columns(office) -> None:
+    with psycopg.connect(TEST_DB) as db:
+        db.execute("CREATE TABLE tickets (id text PRIMARY KEY, customer text, ticket jsonb NOT NULL, received timestamptz NOT NULL DEFAULT now())")
+        db.execute("INSERT INTO tickets VALUES ('old', %s, %s)", [ADDRESS, json.dumps({"id": "old", "channel": "email", "sender": "x", "subject": "s", "body": "b"})])
+    with TestClient(web.app) as client:
+        until(lambda: "Send reply" in page(client))
+        assert "We couldn't check" not in page(client)
+
+
+def test_a_refusal_by_resend_keeps_the_approval(office, client) -> None:
+    deliver_and_wait(client)
+    office.send_errors = [httpx.ReadTimeout("slow")]
+    assert answer(client).status_code == 303
+    assert "Try again" in client.get("/").text
+    client.post("/retry", data={"ticket_id": TICKET_ID})
+    until(lambda: office.sent == [(ADDRESS, "Edited")])
