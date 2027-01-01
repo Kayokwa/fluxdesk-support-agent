@@ -41,9 +41,10 @@ variable "mail_records" {
 
   validation {
     condition = alltrue([
-      for r in var.mail_records : contains(["MX", "TXT"], r.type)
+      for r in var.mail_records :
+      contains(["MX", "TXT", "CNAME"], r.type)
     ])
-    error_message = "Each record is an MX or a TXT record."
+    error_message = "Each record is an MX, a TXT or a CNAME record."
   }
 }
 

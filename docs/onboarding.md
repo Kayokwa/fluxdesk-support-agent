@@ -91,13 +91,14 @@ It starts within a minute. Follow it with `ssh fluxdesk@SERVER_IP journalctl -fu
 
 **4. Connect real email.** On the free plan Resend handles 100 emails a day, counting both directions, and keeps each one for 30 days.
 
-- Add `site_address` as a domain in Resend, and turn on receiving for it. Copy the records it shows into `infra/terraform.tfvars`, then run `terraform apply`. `name` is the part before your domain, or `@` for the domain itself. End an MX value with a dot.
+- Add `site_address` as a domain in Resend, and turn on receiving for it. Copy the records it shows into `infra/terraform.tfvars`, then run `terraform apply`. `name` is the part before `site_address`, or `@` for `site_address` itself: for `support.example.com`, Resend's `send.support` becomes `send`. End an MX or CNAME value with a dot.
 
 ```hcl
 mail_records = [
   { type = "MX", name = "@", value = "FROM_RESEND.", priority = 10 },
   { type = "MX", name = "send", value = "FROM_RESEND.", priority = 10 },
   { type = "TXT", name = "send", value = "v=spf1 ..." },
+  { type = "CNAME", name = "rsend", value = "FROM_RESEND." },
   { type = "TXT", name = "resend._domainkey", value = "p=..." },
   { type = "TXT", name = "_dmarc", value = "v=DMARC1; p=reject;" },
 ]
