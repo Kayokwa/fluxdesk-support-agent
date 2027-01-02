@@ -15,6 +15,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
 | [4. Docker, GitHub Actions and Terraform](https://youtu.be/KWYav4S4dCs) | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
 | [5. Attacks](https://youtu.be/7rY5am1grJU) | attacks the agent, closes the security gaps, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
+| [6. Real email](https://youtu.be/5YI1r5Lpgfk) | connects a real inbox, stays quiet for automatic replies, and checks who sent each email | `ep5-security`, then `ep6-real-email` |
 
 ## Set it up
 
@@ -132,13 +133,24 @@ Every attack is in `data/tickets/safety-set.jsonl`, and the evals run them all. 
 uv run --env-file .env python -m fluxdesk_support_agent.evals tune
 ```
 
+**Episode 6, without an email service:** the agent stays quiet when a machine writes to it. Start the page on `ep6-real-email` as in Episode 4. Then send it an out-of-office reply. `Auto-Submitted` is the line that marks it as automatic:
+
+```bash
+printf 'Message-ID: <away-1@test>\nFrom: maya@brightlane.example\nSubject: Automatic reply\nAuto-Submitted: auto-replied\n\nI am out of the office until Monday.\n' |
+  curl -u reviewer -H 'Content-Type: message/rfc822' --data-binary @- http://localhost:8000/emails
+```
+
+The page's terminal says `not answered: automatic`. There's no draft, and no model read it. Now change `away-1` to `away-2`, take out `Auto-Submitted: auto-replied\n`, and send it again: this time the agent reads the email and writes something. The draft often waits on the page for a person.
+
+To receive real email, you also need the server below, a domain and a [Resend](https://resend.com) account. Follow [Put it on a server](https://github.com/Kayokwa/fluxdesk-support-agent/blob/ep6-real-email/docs/onboarding.md#put-it-on-a-server), including step 4, "Connect real email".
+
 **Your results won't match ours exactly.** A model can answer differently each time. Look for the same pattern, not the same number.
 
 ## Put it online
 
-This is the rest of Episode 4: a server with HTTPS, and a check on every update. When you push to the `deploy` branch, GitHub runs the tests and the evals. Your server only fetches a version that passed both.
+This is the rest of Episode 4: a server with HTTPS, and a check on every update. Episode 6 adds real email to it. When you push to the `deploy` branch, GitHub runs the tests and the evals. Your server only fetches a version that passed both.
 
-You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, [Terraform](https://developer.hashicorp.com/terraform/install), and your own public copy of this repo. Follow [Put it on a server](https://github.com/Kayokwa/fluxdesk-support-agent/blob/ep5-security/docs/onboarding.md#put-it-on-a-server), step by step.
+You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, [Terraform](https://developer.hashicorp.com/terraform/install), and your own public copy of this repo. Follow [Put it on a server](https://github.com/Kayokwa/fluxdesk-support-agent/blob/ep6-real-email/docs/onboarding.md#put-it-on-a-server), step by step.
 
 **What it costs:**
 
@@ -146,7 +158,7 @@ You need a [DigitalOcean](https://www.digitalocean.com) account, a domain name, 
 - Every push to `deploy` runs the evals, less than two dollars each time.
 - LangSmith's free plan has a monthly limit on traces, and one eval run uses at least 126. After the limit you still get the scores, but the new runs don't show up in LangSmith.
 
-**It isn't ready for real customers.** Replies go to a test mailbox on the server. Episode 5 closes the security gaps we found, but anyone can still put someone else's address in From, which is Episode 6, and the whole team shares one password, which is Episode 7.
+**It isn't ready for real customers.** In Episodes 4 and 5, replies go to a test mailbox on the server. Episode 5 closes the security gaps we found, and Episode 6 connects real email and checks who sent it. The whole team still shares one password, and everything runs on one server: that is Episode 7.
 
 ## File bugs in your own repo
 
