@@ -15,7 +15,7 @@ The `main` branch is only the starting point: the help docs, the test tickets an
 | [3. LangSmith](https://youtu.be/-Rd8jwH290Y) | records every run, scores the agent, catches an attack | `evals-before-fix`, then `ep3-langsmith` |
 | [4. Docker, GitHub Actions and Terraform](https://youtu.be/KWYav4S4dCs) | puts the agent on a server, and blocks updates that make it worse | `ep4-deploy`, then `cheaper-model` |
 | [5. Attacks](https://youtu.be/7rY5am1grJU) | attacks the agent, closes the security gaps, and turns each attack into a test | `ep4-deploy`, then `ep5-security` |
-| 6. Real email | connects a real inbox, stays quiet for automatic replies, and checks who sent each email | `ep5-security`, then `ep6-real-email` |
+| [6. Real email](https://youtu.be/5YI1r5Lpgfk) | connects a real inbox, stays quiet for automatic replies, and checks who sent each email | `ep5-security`, then `ep6-real-email` |
 
 ## Set it up
 
